@@ -284,7 +284,7 @@ export function TallyPage({ id }: TallyPage.Props) {
             <TieBreakCard id={id} election={info.election} published={published} />
           )}
 
-          {tallied && can.tally && (
+          {tallied && can.tally && contests.some((c) => c.type !== 'RANKED') && (
             <Card tone="admin" as="section" className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <SectionTitle>개표 결과</SectionTitle>
@@ -296,6 +296,8 @@ export function TallyPage({ id }: TallyPage.Props) {
               {stored.isError && <Notice tone="negative">{errorMessage(stored.error)}</Notice>}
               {stored.data?.counts?.map((row, k) => {
                 const contest = contests[k];
+                // 순위 선택 문항은 위의 순위 선택 개표 결과가 단계별로 보여 준다
+                if (contest?.type === 'RANKED') return null;
                 const labels = contest?.options.map((o) => o.label) ?? [];
                 const decision = decisions[k] ? decisionView(decisions[k], labels) : null;
                 return (
@@ -322,21 +324,14 @@ export function TallyPage({ id }: TallyPage.Props) {
                         </span>
                       </div>
                     )}
-                    {contest?.type === 'RANKED' ? (
-                      <span className="text-ink-2 text-[13px] leading-[18px]">
-                        순위 선택 문항이에요. 단계별 득표와 탈락은 위의 순위 선택 결과에서 볼 수
-                        있어요.
-                      </span>
-                    ) : (
-                      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-                        {row.map((n, i) => (
-                          <li key={i} className="flex justify-between gap-3 text-[15px]">
-                            <span className="min-w-0 break-words">{labels[i] ?? `${i + 1}번`}</span>
-                            <span className="font-semibold tabular-nums">{formatNumber(n)}표</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                      {row.map((n, i) => (
+                        <li key={i} className="flex justify-between gap-3 text-[15px]">
+                          <span className="min-w-0 break-words">{labels[i] ?? `${i + 1}번`}</span>
+                          <span className="font-semibold tabular-nums">{formatNumber(n)}표</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 );
               })}

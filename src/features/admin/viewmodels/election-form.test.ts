@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type AdminStatus } from '@/features/admin/models';
 
 import {
+  type ElectionForm,
   type MaterialDraft,
   APPROVAL_GROUPS,
   approvalRulesOf,
@@ -396,6 +397,53 @@ describe('기명투표, 당선 기준, 연장, 다자 승인', () => {
       { kind: 'POLICY', title: '정책자료집', url: 'https://example.org/p.pdf' },
     ]);
     expect(toCreateInput(reopened)).toEqual(input);
+  });
+
+  it('순위 선택 초안도 설정 그대로 다시 열리고, 기명투표와는 함께 쓸 수 없다', () => {
+    const form: ElectionForm = {
+      ...filled(),
+      contestType: 'RANKED',
+      optionsText: '김하늘\n박바다\n이산들',
+      abstain: true,
+      rankedDenominator: 'valid',
+      rankedTieBreak: 'lookback',
+    };
+    expect(validateElectionForm(form)).toEqual([]);
+    const input = toCreateInput(form);
+    expect(input.contests[0].winRule).toBeUndefined();
+    const status = {
+      id: 'e1',
+      orgId: 'o1',
+      title: input.title,
+      status: 'DRAFT',
+      opensAt: input.opensAt,
+      closesAt: input.closesAt,
+      contests: input.contests.map((c) => ({
+        title: c.title,
+        type: c.type,
+        ranked: { depth: 2, ...c.ranked },
+        options: c.options.map((o) => ({ label: o.label, number: o.number ?? null, detail: null })),
+      })),
+      rules: input.rules,
+      groupVersionId: input.groupVersionId,
+      categoryFilter: null,
+      turnoutVisibility: input.turnoutVisibility,
+      turnoutRefreshMin: input.turnoutRefreshMin,
+      ballotType: input.ballotType,
+      approvalRules: input.approvalRules,
+    } as unknown as AdminStatus;
+    const reopened = formFromStatus(status);
+    expect(reopened.contestType).toBe('RANKED');
+    expect(reopened.optionsText).toBe('김하늘\n박바다\n이산들');
+    expect([reopened.abstain, reopened.rankedDenominator, reopened.rankedTieBreak]).toEqual([
+      true,
+      'valid',
+      'lookback',
+    ]);
+    expect(toCreateInput(reopened)).toEqual(input);
+    expect(validateElectionForm({ ...form, ballotType: 'OPEN' })).toContain(
+      '순위 선택은 비밀투표에서만 쓸 수 있어요. 안건 유형이나 투표 방식을 바꿔 주세요.',
+    );
   });
 });
 

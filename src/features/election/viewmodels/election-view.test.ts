@@ -120,6 +120,20 @@ describe('결과의 판정을 읽는 말', () => {
     expect(none.detail).toContain('6표가 필요했어요');
   });
 
+  it('순위 선택 문항은 마지막 단계의 과반으로 당선을, 탈락자를 못 정한 동률을 따로 알린다', () => {
+    const ranked = { rule: 'RANKED', subject: 'CANDIDATE', denominator: 10, needed: 6 } as const;
+    const won = decisionView(decision({ ...ranked, winner: 1, leading: [1], votes: 6 }), options);
+    expect(won.verdict).toBe('박바다 당선');
+    expect(won.detail).toBe('6표를 얻었어요. 마지막 단계에 남은 표의 과반인 6표가 필요했어요.');
+    const tie = decisionView(
+      decision({ ...ranked, result: 'TIE', winner: null, leading: [0, 1], votes: 2 }),
+      options,
+    );
+    expect(tie.verdict).toBe('동률');
+    expect(tie.detail).toContain('김하늘, 박바다 가운데 누가 탈락할지');
+    expect(tie.tone).toBe('warning');
+  });
+
   it('문항이 하나면 그 판정을, 여럿이면 문항 수를 제목으로 쓴다', () => {
     const one = { decisions: [decision({})] };
     expect(outcomeHeadline(one, [{ options }])).toBe('김하늘 당선');

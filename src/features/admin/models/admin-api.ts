@@ -1,5 +1,4 @@
 import { type ApiClient } from '@/common/lib';
-import { type ElectionResult } from '@/features/election/models';
 
 import {
   type AdminStatus,

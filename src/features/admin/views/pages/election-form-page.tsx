@@ -257,41 +257,41 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             )}
             {form.contestType !== 'RANKED' && (
               <>
-              {form.contestType === 'YES_NO' && (
-                <Choice label="찬반으로 묻는 것">
-                  <SegmentedControl
-                    label="찬반으로 묻는 것"
-                    value={form.yesNoSubject}
-                    onChange={(v) => set('yesNoSubject', v)}
-                    options={[
-                      { value: 'MOTION', label: '안건 (가결, 부결)' },
-                      { value: 'CANDIDATE', label: '후보 (당선, 낙선)' },
-                    ]}
-                  />
+                {form.contestType === 'YES_NO' && (
+                  <Choice label="찬반으로 묻는 것">
+                    <SegmentedControl
+                      label="찬반으로 묻는 것"
+                      value={form.yesNoSubject}
+                      onChange={(v) => set('yesNoSubject', v)}
+                      options={[
+                        { value: 'MOTION', label: '안건 (가결, 부결)' },
+                        { value: 'CANDIDATE', label: '후보 (당선, 낙선)' },
+                      ]}
+                    />
+                  </Choice>
+                )}
+                <Choice label={form.contestType === 'YES_NO' ? '가결 기준' : '당선 기준'}>
+                  <ChipSelect
+                    aria-label={form.contestType === 'YES_NO' ? '가결 기준' : '당선 기준'}
+                    value={form.winRule[ruleType]}
+                    onChange={(e) =>
+                      set('winRule', {
+                        ...form.winRule,
+                        [ruleType]: e.target.value as ElectionForm['winRule']['SINGLE'],
+                      })
+                    }
+                  >
+                    {WIN_RULE_CHOICES[ruleType].map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </ChipSelect>
                 </Choice>
-              )}
-              <Choice label={form.contestType === 'YES_NO' ? '가결 기준' : '당선 기준'}>
-                <ChipSelect
-                  aria-label={form.contestType === 'YES_NO' ? '가결 기준' : '당선 기준'}
-                  value={form.winRule[ruleType]}
-                  onChange={(e) =>
-                    set('winRule', {
-                      ...form.winRule,
-                      [ruleType]: e.target.value as ElectionForm['winRule']['SINGLE'],
-                    })
-                  }
-                >
-                  {WIN_RULE_CHOICES[ruleType].map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </ChipSelect>
-              </Choice>
-              <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
-                결과 화면에 이 기준으로 당선이나 가결 여부를 함께 보여 줘요. 기권은 유효 투표에서
-                빼고, 정확히 절반은 과반으로 보지 않아요.
-              </p>
+                <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+                  결과 화면에 이 기준으로 당선이나 가결 여부를 함께 보여 줘요. 기권은 유효 투표에서
+                  빼고, 정확히 절반은 과반으로 보지 않아요.
+                </p>
               </>
             )}
           </Card>

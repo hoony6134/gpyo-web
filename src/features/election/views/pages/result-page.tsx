@@ -118,6 +118,11 @@ export function ResultPage({ id }: ResultPage.Props) {
     );
   }
 
+  // 순위 선택 문항 하나뿐이면 당선자는 아래에서 표 수로 다시 계산해 보여 준다. 제목에 서버의 판정을 되풀이하지 않는다.
+  const headline =
+    contests.length === 1 && isRankedContest(contests[0])
+      ? null
+      : outcomeHeadline(result.outcome, contests);
   const ballots = result.ballots ?? 0;
   const electorate = result.electorate ?? 0;
   const issued = result.issued ?? 0;
@@ -128,9 +133,7 @@ export function ResultPage({ id }: ResultPage.Props) {
   return (
     <VoterShell tone="grouped" as="main" className="pt-[max(env(safe-area-inset-top),48px)]">
       {header}
-      <PageTitle className="mt-2.5">
-        {outcomeHeadline(result.outcome, contests) ?? '결과가 공표됐어요'}
-      </PageTitle>
+      <PageTitle className="mt-2.5">{headline ?? '결과가 공표됐어요'}</PageTitle>
 
       {contests.map((contest, k) => {
         const counts = result.counts?.[k] ?? [];

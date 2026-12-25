@@ -158,7 +158,8 @@ export type WinRuleKind =
 
 /** 문항 하나의 당선·가결 판정. 서버가 득표와 설정으로 계산해 준다. */
 export type Decision = {
-  rule: WinRuleKind;
+  /** RANKED 는 순위 선택 문항의 탈락·이양 규칙이다. 고르는 기준이 아니라 문항 유형에서 나온다 */
+  rule: WinRuleKind | 'RANKED';
   /** 찬반 문항이 무엇을 묻는가: CANDIDATE 면 당선·낙선, MOTION 이면 가결·부결 */
   subject: 'MOTION' | 'CANDIDATE';
   result: 'ELECTED' | 'PASSED' | 'REJECTED' | 'TIE' | 'NO_MAJORITY' | 'NO_VOTES';

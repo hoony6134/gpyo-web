@@ -10,7 +10,6 @@ import {
   type ResultOutcome,
   type Turnout,
   type TurnoutMilestone,
-  type WinRuleKind,
   isRankedContest,
 } from '@/features/election/models';
 
@@ -192,14 +191,15 @@ export function milestoneText(m: TurnoutMilestone): string {
     : `${name}까지 ${m.remaining.toLocaleString('ko-KR')}명 남았어요`;
 }
 
-const ruleLabels: Record<WinRuleKind, string> = {
+const ruleLabels: Record<Decision['rule'], string> = {
   PLURALITY: '최다 득표',
   MAJORITY_VALID: '유효 투표의 과반',
   MAJORITY_CAST: '투표한 사람의 과반',
   MAJORITY_ELECTORATE: '전체 선거인의 과반',
   TWO_THIRDS_VALID: '유효 투표의 3분의 2 이상',
+  RANKED: '마지막 단계에 남은 표의 과반',
 };
-export const winRuleLabel = (kind: WinRuleKind) => ruleLabels[kind] ?? kind;
+export const winRuleLabel = (kind: Decision['rule']) => ruleLabels[kind] ?? kind;
 
 export type DecisionView = {
   /** "김하늘 당선", "가결", "동률" 처럼 짧은 판정 */
@@ -221,6 +221,13 @@ export function decisionView(d: Decision, options: string[]): DecisionView {
       ? `${winRuleLabel(d.rule)} 기준이에요.`
       : `${winRuleLabel(d.rule)}인 ${n(d.needed)}가 필요했어요.`;
   const candidate = d.subject === 'CANDIDATE';
+  // 순위 선택의 동률은 득표가 같다는 뜻이 아니라, 가장 적은 표가 같아 탈락자를 정하지 못했다는 뜻이다
+  if (d.rule === 'RANKED' && d.result === 'TIE')
+    return {
+      verdict: '동률',
+      detail: `${d.leading.map(name).join(', ')} 가운데 누가 탈락할지 규칙만으로는 정하지 못했어요. 선거관리 기구가 탈락할 후보를 정해요.`,
+      tone: 'warning',
+    };
   switch (d.result) {
     case 'ELECTED':
       return {
