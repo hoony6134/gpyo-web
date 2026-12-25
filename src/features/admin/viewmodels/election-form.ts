@@ -1,9 +1,12 @@
 import { dayjs } from '@/common/lib';
 import {
-  type ContestType,
   type CreateElectionInput,
+  type OptionInput,
   type TurnoutVisibility,
 } from '@/features/admin/models';
+
+/** 화면에서 고르는 안건 유형. 순위 투표는 서버가 아직 받지 않는다. */
+export type FormContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
 
 /** 선거 설정 화면의 입력값 */
 export type ElectionForm = {
@@ -11,13 +14,13 @@ export type ElectionForm = {
   opensAt: string; // datetime-local
   closesAt: string;
   contestTitle: string;
-  contestType: ContestType;
+  contestType: FormContestType;
   optionsText: string;
   groupVersionId: string;
   categoryFilter: string;
   quorumEnabled: boolean;
   quorumPct: number;
-  earlyClose: boolean;
+  allowEarlyClose: boolean;
   errorLimitEnabled: boolean;
   errorLimitPct: number;
   revote: boolean;
@@ -46,7 +49,7 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     categoryFilter: '',
     quorumEnabled: true,
     quorumPct: 33,
-    earlyClose: true,
+    allowEarlyClose: false,
     errorLimitEnabled: true,
     errorLimitPct: 10,
     revote: false,
@@ -99,7 +102,15 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
   return errors;
 }
 
+/** 서버에 보내는 선택지. 후보에는 기호(1부터)를 붙이고, 찬반과 기권에는 붙이지 않는다. */
+export function optionInputsOf(form: ElectionForm): OptionInput[] {
+  return optionsOf(form).map((label, i) =>
+    form.contestType === 'SINGLE' && label !== ABSTAIN ? { label, number: i + 1 } : { label },
+  );
+}
+
 export function toCreateInput(form: ElectionForm): CreateElectionInput {
+  if (form.contestType === 'RANKED') throw new Error('순위 투표는 준비 중이에요.');
   return {
     title: form.title.trim(),
     opensAt: dayjs(form.opensAt).toISOString(),
@@ -108,14 +119,14 @@ export function toCreateInput(form: ElectionForm): CreateElectionInput {
       {
         title: form.contestTitle.trim() || form.title.trim(),
         type: form.contestType,
-        options: optionsOf(form),
+        options: optionInputsOf(form),
       },
     ],
     rules: {
       quorum: { enabled: form.quorumEnabled, turnoutPct: form.quorumPct },
+      allowEarlyClose: form.allowEarlyClose,
       onShortfall: 'COMMITTEE',
       extension: { enabled: false, max: 0 },
-      earlyCloseOnFullTurnout: form.earlyClose,
       errorLimitPct: form.errorLimitEnabled ? form.errorLimitPct : null,
       revote: form.revote,
       abstain: form.abstain,

@@ -3,40 +3,54 @@ import { type ApiClient } from '@/common/lib';
 import {
   type AdminStatus,
   type CreateElectionInput,
-  type CreatedElection,
+  type ElectionRef,
+  type Group,
+  type GroupVersion,
   type MembersPage,
+  type Org,
   type RosterRow,
+  type UserRef,
   type VersionResult,
 } from './types';
 
 const enc = encodeURIComponent;
 
+/** 올릴 명단: 파일(csv·xls·xlsx) 또는 붙여 넣어 읽은 행 */
+export type RosterSource = { file: File } | { rows: RosterRow[] };
+
 export const adminApi = (api: ApiClient) => ({
-  createGroup: (org: string, name: string) =>
-    api.post<{ id: string; name: string }>(`/orgs/${enc(org)}/groups`, { name }),
-  uploadVersionFile: (groupId: string, file: File) => {
+  orgs: () => api.get<Org[]>('/orgs'),
+  /** 학번으로 로그인한 적이 있는 사용자를 찾는다. */
+  findUsers: (studentId: string) => api.get<UserRef[]>(`/users?studentId=${enc(studentId)}`),
+
+  groups: (org: string) => api.get<Group[]>(`/orgs/${enc(org)}/groups`),
+  createGroup: (org: string, name: string) => api.post<Group>(`/orgs/${enc(org)}/groups`, { name }),
+  versions: (groupId: string) => api.get<GroupVersion[]>(`/groups/${enc(groupId)}/versions`),
+  /** dryRun 이면 서버가 검증 결과만 돌려주고 저장하지 않는다. */
+  uploadVersion: (groupId: string, source: RosterSource, dryRun: boolean) => {
+    const path = `/groups/${enc(groupId)}/versions${dryRun ? '?dryRun=true' : ''}`;
+    if ('rows' in source) return api.post<VersionResult>(path, { rows: source.rows });
     const form = new FormData();
-    form.append('file', file);
-    return api.postForm<VersionResult>(`/groups/${enc(groupId)}/versions`, form);
+    form.append('file', source.file);
+    return api.postForm<VersionResult>(path, form);
   },
-  uploadVersionRows: (groupId: string, rows: RosterRow[]) =>
-    api.post<VersionResult>(`/groups/${enc(groupId)}/versions`, { rows }),
   members: (groupId: string, version: number, page = 1) =>
     api.get<MembersPage>(`/groups/${enc(groupId)}/versions/${version}/members?page=${page}`),
 
   createElection: (org: string, input: CreateElectionInput) =>
-    api.post<CreatedElection>(`/orgs/${enc(org)}/elections`, input),
+    api.post<ElectionRef>(`/orgs/${enc(org)}/elections`, input),
   updateElection: (id: string, input: Partial<CreateElectionInput>) =>
-    api.patch<unknown>(`/elections/${enc(id)}`, input),
+    api.patch<ElectionRef>(`/elections/${enc(id)}`, input),
+  /** 순서가 위원 번호가 된다. 다시 지정하면 이미 낸 공개키는 지워진다. */
   setTrustees: (id: string, userIds: string[]) =>
-    api.put<unknown>(`/elections/${enc(id)}/trustees`, { userIds }),
+    api.put<ElectionRef>(`/elections/${enc(id)}/trustees`, { userIds }),
   submitTrusteeKey: (id: string, pub: { h: string; pok: { c: string; z: string } }) =>
-    api.post<unknown>(`/elections/${enc(id)}/trustees/me/key`, pub),
-  freeze: (id: string) => api.post<unknown>(`/elections/${enc(id)}/freeze`),
-  close: (id: string) => api.post<unknown>(`/elections/${enc(id)}/close`),
+    api.post<ElectionRef>(`/elections/${enc(id)}/trustees/me/key`, pub),
+  freeze: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/freeze`),
+  close: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/close`),
   status: (id: string) => api.get<AdminStatus>(`/elections/${enc(id)}/admin`),
-  tally: (id: string) => api.post<unknown>(`/elections/${enc(id)}/tally`),
-  publish: (id: string) => api.post<unknown>(`/elections/${enc(id)}/publish`),
+  tally: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/tally`),
+  publish: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/publish`),
 });
 
 export type AdminApi = ReturnType<typeof adminApi>;

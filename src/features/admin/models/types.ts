@@ -1,14 +1,20 @@
-// gpyo-docs/API.md 의 "관리" 표를 보고 손으로 쓴 타입.
-// 응답 모양이 규약에 적혀 있지 않은 곳은 (추정) 이라고 적어 두었다.
+// gpyo-api 의 관리용 요청·응답을 손으로 옮긴 타입 (gpyo-docs/API.md, gpyo-api/src 의 DTO).
 
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
-export type ContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
+/** 서버가 받는 문항 유형 */
+export type ContestType = 'SINGLE' | 'YES_NO';
+
+/** GET /orgs 의 한 항목 */
+export type Org = { id: string; slug: string; name: string };
+
+/** GET /users?studentId= 의 한 항목 */
+export type UserRef = { id: string; name: string; email: string; studentId: string | null };
 
 export type ElectionRulesInput = {
   quorum: { enabled: boolean; turnoutPct: number };
+  allowEarlyClose: boolean;
   onShortfall: 'COMMITTEE';
   extension: { enabled: boolean; max: number };
-  earlyCloseOnFullTurnout: boolean;
   errorLimitPct: number | null;
   revote: boolean;
   abstain: boolean;
@@ -17,65 +23,107 @@ export type ElectionRulesInput = {
   showQuorumProgress: boolean;
 };
 
+export type OptionInput = { label: string; number?: number };
+
 /** POST /orgs/:org/elections */
 export type CreateElectionInput = {
   title: string;
   opensAt: string;
   closesAt: string;
-  contests: { title: string; type: ContestType; options: string[] }[];
+  contests: { title: string; type: ContestType; options: OptionInput[] }[];
   rules: ElectionRulesInput;
   groupVersionId: string;
   categoryFilter?: string;
   turnoutVisibility: TurnoutVisibility;
   /** 0 = 실시간, -1 = 마감 후에만 */
   turnoutRefreshMin: number;
-  ballotType: 'SECRET' | 'OPEN';
+  ballotType: 'SECRET';
 };
 
-export type CreatedElection = { id: string };
+/** 선거를 만들거나 상태를 바꾸는 요청의 응답 */
+export type ElectionRef = { id: string; status: string };
 
-/** GET /elections/:id/admin (추정) */
 export type TrusteeStatus = {
+  /** 위원 번호(0부터) */
   index: number;
   userId: string;
-  name?: string;
+  name: string;
   keySubmitted: boolean;
+  /** 투표함에 부분 복호화를 냈는지. 투표함에서 읽지 못하면 false */
   decryptionSubmitted: boolean;
 };
+
+/** GET /elections/:id/admin */
 export type AdminStatus = {
-  issued: number;
-  ballots: number;
-  electorate?: number;
+  id: string;
+  orgId: string;
+  title: string;
+  status: string;
+  opensAt: string;
+  closesAt: string;
+  contests: {
+    title: string;
+    type: string;
+    options: { label: string; number: number | null }[];
+  }[];
+  rules: {
+    quorum?: { enabled?: boolean; turnoutPct?: number };
+    allowEarlyClose?: boolean;
+    errorLimitPct?: number | null;
+  };
+  groupVersionId: string | null;
+  categoryFilter: string | null;
+  turnoutVisibility: TurnoutVisibility;
+  turnoutRefreshMin: number;
+  frozenAt: string | null;
+  rosterHash: string | null;
+  /** 선거인 수. 확정 전에는 null */
+  electorate: number | null;
+  /** 투표권 발급 수. 확정 전에는 null */
+  issued: number | null;
+  /** 투표함의 기록 수. 확정 전이거나 투표함에서 읽지 못하면 null */
+  ballots: number | null;
+  /** 투표함이 알려 준 상태. TALLIED 면 위원 전원이 복호화를 냈다는 뜻 */
+  boxStatus: string | null;
   trustees: TrusteeStatus[];
 };
 
 export type RosterRow = { studentId: string; name: string; email?: string; category?: string };
 
-/** POST /groups/:id/versions */
-export type VersionResult = {
-  /** (추정) 선거를 만들 때 넣는 groupVersionId. 없으면 version 번호를 쓴다. */
-  id?: string;
-  version: number;
-  memberCount: number;
-  summary: string | null;
-  contentHash: string;
-  rejected: { row: number; reason: string }[];
-};
+/** GET /orgs/:org/groups 의 한 항목 */
+export type Group = { id: string; orgId: string; name: string; latestVersion: number | null };
 
-export type Member = RosterRow & { source?: 'UPLOAD' | 'MANUAL' | 'APPROVAL' };
-/** GET /groups/:id/versions/:v/members (추정) */
-export type MembersPage = { members: Member[]; total: number; page: number; pageSize: number };
-
-/** 규약에 명단 목록 조회가 없어, 이 기기에서 만든 명단만 기억해 둔다. */
-export type KnownGroup = {
+/** GET /groups/:id/versions 의 한 항목 (최신이 먼저) */
+export type GroupVersion = {
+  /** 선거를 만들 때 넣는 groupVersionId */
   id: string;
-  orgId: string;
-  name: string;
-  versions: {
-    id: string;
-    version: number;
-    memberCount: number;
-    summary: string | null;
-    contentHash: string;
-  }[];
+  version: number;
+  source: string;
+  fileName: string | null;
+  memberCount: number;
+  contentHash: string;
+  summary: string | null;
+  createdAt: string;
 };
+
+export type RejectedRow = { row: number; reason: string; message: string };
+
+/** POST /groups/:id/versions. `?dryRun=true` 면 저장하지 않고 version, versionId 가 null 이다. */
+export type VersionResult = {
+  version: number | null;
+  versionId: string | null;
+  memberCount: number;
+  summary: string;
+  changes: { added: number; removed: number; changed: number };
+  contentHash: string;
+  rejected: RejectedRow[];
+};
+
+export type Member = {
+  studentId: string;
+  name: string;
+  email: string | null;
+  category: string | null;
+};
+/** GET /groups/:id/versions/:v/members */
+export type MembersPage = { items: Member[]; total: number; page: number; pageSize: number };

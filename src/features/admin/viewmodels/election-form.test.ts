@@ -23,16 +23,33 @@ describe('선거 설정', () => {
   });
 
   it('기권을 켜면 선택지 끝에 붙이고, 끄면 붙이지 않는다', () => {
-    expect(toCreateInput(filled()).contests[0].options).toEqual(['김하늘', '박바다', '기권']);
+    expect(toCreateInput(filled()).contests[0].options).toEqual([
+      { label: '김하늘', number: 1 },
+      { label: '박바다', number: 2 },
+      { label: '기권' },
+    ]);
     expect(toCreateInput({ ...filled(), abstain: false }).contests[0].options).toEqual([
-      '김하늘',
-      '박바다',
+      { label: '김하늘', number: 1 },
+      { label: '박바다', number: 2 },
     ]);
     expect(toCreateInput({ ...filled(), contestType: 'YES_NO' }).contests[0].options).toEqual([
-      '찬성',
-      '반대',
-      '기권',
+      { label: '찬성' },
+      { label: '반대' },
+      { label: '기권' },
     ]);
+  });
+
+  it('서버가 받는 모양으로 보낸다: 문항 유형, ISO 시각, 조기 종료 허용', () => {
+    const input = toCreateInput({ ...filled(), allowEarlyClose: true, categoryFilter: ' G ' });
+    expect(input.contests).toHaveLength(1);
+    expect(input.contests[0].type).toBe('SINGLE');
+    expect(input.contests[0].title).toBe('제16대 G하우스장 선거');
+    expect(input.opensAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    expect(new Date(input.closesAt).getTime()).toBeGreaterThan(new Date(input.opensAt).getTime());
+    expect(input.rules.allowEarlyClose).toBe(true);
+    expect(input.categoryFilter).toBe('G');
+    expect(input.groupVersionId).toBe('gv1');
+    expect(() => toCreateInput({ ...filled(), contestType: 'RANKED' })).toThrow();
   });
 
   it('개표 기준과 재투표 설정이 rules 로 들어간다', () => {

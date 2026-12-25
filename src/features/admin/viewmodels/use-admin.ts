@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, isHttpError } from '@/common/lib';
@@ -7,19 +5,34 @@ import { downloadText } from '@/common/utils';
 import {
   type AdminStatus,
   type CreateElectionInput,
-  type KnownGroup,
+  type GroupVersion,
+  type RosterSource,
+  type UserRef,
   type VersionResult,
   adminApi,
-  loadKnownGroups,
   parseRosterText,
+  parseStudentIds,
   rejectedCsv,
-  rememberGroup,
-  rememberVersion,
 } from '@/features/admin/models';
 
 const client = adminApi(api);
 const retry = (count: number, e: unknown) =>
   !(isHttpError(e) && e.status >= 400 && e.status < 500) && count < 2;
+
+// ── 단체 ──
+
+/** 단체 이름. 권한 부여에는 단체 id 만 있어서 이름은 여기서 찾는다. */
+export function useOrgs(enabled = true) {
+  return useQuery({
+    queryKey: ['orgs'],
+    queryFn: client.orgs,
+    retry,
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+// ── 선거 ──
 
 const statusQuery = (id: string) => ({
   queryKey: ['admin-status', id],
@@ -58,20 +71,50 @@ export function useElectionAction(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (action: ElectionAction) => client[action](id),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['elections'] });
-      void qc.invalidateQueries({ queryKey: ['election', id] });
-      void qc.invalidateQueries({ queryKey: ['admin-status', id] });
-      void qc.invalidateQueries({ queryKey: ['result', id] });
-    },
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['elections'] }),
+        qc.invalidateQueries({ queryKey: ['election', id] }),
+        qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+        qc.invalidateQueries({ queryKey: ['result', id] }),
+      ]),
   });
 }
 
-export function useSetTrustees(id: string) {
+/**
+ * 학번으로 개표 위원을 지정한다. 적은 순서가 위원 번호가 된다.
+ * 학번마다 사용자를 찾고, 한 명이라도 찾지 못하면 아무것도 바꾸지 않는다.
+ */
+export function useAssignTrustees(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (userIds: string[]) => client.setTrustees(id, userIds),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+    mutationFn: async (text: string) => {
+      const studentIds = parseStudentIds(text);
+      if (studentIds.length === 0) throw new Error('개표 위원의 학번을 적어 주세요.');
+      const users: UserRef[] = [];
+      for (const studentId of studentIds) {
+        const found = await client.findUsers(studentId);
+        if (found.length === 0)
+          throw new Error(
+            `학번 ${studentId}: 찾지 못했어요. 한 번 이상 로그인한 사람만 지정할 수 있어요.`,
+          );
+        if (found.length > 1) throw new Error(`학번 ${studentId}: 같은 학번의 계정이 여러 개예요.`);
+        users.push(found[0]);
+      }
+      if (new Set(users.map((u) => u.id)).size !== users.length)
+        throw new Error('같은 사람이 두 번 들어 있어요.');
+      await client.setTrustees(
+        id,
+        users.map((u) => u.id),
+      );
+      return users;
+    },
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+        qc.invalidateQueries({ queryKey: ['election', id] }),
+        qc.invalidateQueries({ queryKey: ['elections'] }),
+      ]),
   });
 }
 
@@ -81,51 +124,101 @@ export function useSubmitTrusteeKey(id: string) {
   return useMutation({
     mutationFn: (pub: { h: string; pok: { c: string; z: string } }) =>
       client.submitTrusteeKey(id, { h: pub.h, pok: pub.pok }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['election', id] }),
+        qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+      ]),
   });
 }
 
 // ── 명단 ──
-const storage = (): Pick<Storage, 'getItem' | 'setItem'> => {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return { getItem: () => null, setItem: () => undefined };
-  }
-};
 
-export function useKnownGroups() {
-  const [groups, setGroups] = useState<KnownGroup[]>(() => loadKnownGroups(storage()));
-  const create = useMutation({
-    mutationFn: async ({ org, name }: { org: string; name: string }) => {
-      const g = await client.createGroup(org, name);
-      setGroups(rememberGroup(storage(), { id: g.id, orgId: org, name: g.name ?? name }));
-      return g;
-    },
+export function useGroups(org: string | undefined) {
+  return useQuery({
+    queryKey: ['groups', org],
+    queryFn: () => client.groups(org!),
+    enabled: !!org,
+    retry,
   });
-  const upload = useMutation({
-    mutationFn: async ({
-      groupId,
-      file,
-      text,
-    }: {
-      groupId: string;
-      file?: File;
-      text?: string;
-    }) => {
-      let result: VersionResult;
-      if (file) result = await client.uploadVersionFile(groupId, file);
-      else {
-        const rows = parseRosterText(text ?? '');
-        if (rows.length === 0)
-          throw new Error('읽을 수 있는 줄이 없어요. 학번으로 시작하는 줄을 넣어 주세요.');
-        result = await client.uploadVersionRows(groupId, rows);
-      }
-      setGroups(rememberVersion(storage(), groupId, result));
-      return result;
+}
+
+export function useCreateGroup(org: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => {
+      if (!org) throw new Error('단체를 정해 주세요.');
+      return client.createGroup(org, name);
     },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['groups', org] }),
   });
-  return { groups, create, upload };
+}
+
+const versionsQuery = (groupId: string) => ({
+  queryKey: ['group-versions', groupId],
+  queryFn: () => client.versions(groupId),
+  retry,
+});
+
+export function useGroupVersions(groupId: string | undefined) {
+  return useQuery({ ...versionsQuery(groupId ?? ''), enabled: !!groupId });
+}
+
+export type VersionChoice = GroupVersion & { groupId: string; groupName: string };
+
+/** 선거를 만들 때 고를 수 있는 명단 버전 전부 (단체의 명단마다 최신 버전이 먼저). */
+export function useVersionChoices(org: string | undefined) {
+  const groups = useGroups(org);
+  const list = (groups.data ?? []).filter((g) => g.latestVersion !== null);
+  const results = useQueries({ queries: list.map((g) => versionsQuery(g.id)) });
+  const choices: VersionChoice[] = list.flatMap((g, i) =>
+    (results[i]?.data ?? []).map((v) => ({ ...v, groupId: g.id, groupName: g.name })),
+  );
+  return {
+    choices,
+    isPending: groups.isPending || results.some((r) => r.isPending),
+    error: groups.error ?? results.find((r) => r.error)?.error ?? null,
+  };
+}
+
+export type RosterDraft = { file: File } | { text: string };
+
+function sourceOf(draft: RosterDraft): RosterSource {
+  if ('file' in draft) return { file: draft.file };
+  const rows = parseRosterText(draft.text);
+  if (rows.length === 0)
+    throw new Error('읽을 수 있는 줄이 없어요. 학번으로 시작하는 줄을 넣어 주세요.');
+  return { rows };
+}
+
+/**
+ * 명단 올리기는 두 단계다: 미리 보기(서버가 검증만 하고 저장하지 않는다) → 저장.
+ * 두 번 모두 같은 파일·같은 행을 보낸다.
+ */
+export function useRosterUpload(groupId: string | undefined) {
+  const qc = useQueryClient();
+  const send = (draft: RosterDraft, dryRun: boolean): Promise<VersionResult> => {
+    if (!groupId) throw new Error('명단을 골라 주세요.');
+    return client.uploadVersion(groupId, sourceOf(draft), dryRun);
+  };
+  const preview = useMutation({ mutationFn: (draft: RosterDraft) => send(draft, true) });
+  const save = useMutation({
+    mutationFn: (draft: RosterDraft) => send(draft, false),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['groups'] }),
+        qc.invalidateQueries({ queryKey: ['group-versions', groupId] }),
+        qc.invalidateQueries({ queryKey: ['members', groupId] }),
+      ]),
+  });
+  return {
+    preview,
+    save,
+    reset: () => {
+      preview.reset();
+      save.reset();
+    },
+  };
 }
 
 export function useMembers(groupId: string | undefined, version: number | undefined) {
@@ -139,3 +232,9 @@ export function useMembers(groupId: string | undefined, version: number | undefi
 
 export const downloadRejected = (rejected: VersionResult['rejected']) =>
   downloadText('gpyo-rejected-rows.csv', rejectedCsv(rejected), 'text/csv;charset=utf-8');
+
+/** 내가 권한을 받은 단체들에 이름을 붙인다. 이름을 아직 못 받았으면 id 를 보여 준다. */
+export function useManagedOrgs(orgIds: string[]): { id: string; name: string }[] {
+  const orgs = useOrgs(orgIds.length > 0);
+  return orgIds.map((id) => ({ id, name: orgs.data?.find((o) => o.id === id)?.name ?? id }));
+}

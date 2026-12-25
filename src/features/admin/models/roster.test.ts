@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  loadKnownGroups,
-  parseRosterText,
-  rejectedCsv,
-  rememberGroup,
-  rememberVersion,
-} from './roster';
+import { parseRosterText, parseStudentIds, rejectedCsv } from './roster';
 
 describe('명단 붙여넣기', () => {
   it('쉼표·탭으로 나뉜 줄을 읽고 머리글과 빈 줄은 건너뛴다', () => {
@@ -20,33 +14,17 @@ describe('명단 붙여넣기', () => {
   });
 
   it('받아들여지지 않은 행을 CSV 로 낸다', () => {
-    expect(rejectedCsv([{ row: 214, reason: '학번 형식이 "아니에요"' }])).toBe(
+    expect(rejectedCsv([{ row: 214, message: '학번 형식이 "아니에요"' }])).toBe(
       '\uFEFF행,사유\r\n214,"학번 형식이 ""아니에요"""',
     );
   });
 
-  it('이 기기에서 만든 명단과 버전을 기억한다', () => {
-    const map = new Map<string, string>();
-    const store = {
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => void map.set(k, v),
-    };
-    rememberGroup(store, { id: 'g1', orgId: 'org', name: '2026-2 하우스 거주자' });
-    rememberVersion(store, 'g1', {
-      id: 'gv1',
-      version: 1,
-      memberCount: 3,
-      summary: null,
-      contentHash: 'ab',
-      rejected: [],
-    });
-    expect(loadKnownGroups(store)).toEqual([
-      {
-        id: 'g1',
-        orgId: 'org',
-        name: '2026-2 하우스 거주자',
-        versions: [{ id: 'gv1', version: 1, memberCount: 3, summary: null, contentHash: 'ab' }],
-      },
+  it('학번 여러 개를 나눠 읽고 겹치는 것은 한 번만 남긴다', () => {
+    expect(parseStudentIds(' 20255900, 20255901\n20255902 20255900 ')).toEqual([
+      '20255900',
+      '20255901',
+      '20255902',
     ]);
+    expect(parseStudentIds('  ')).toEqual([]);
   });
 });

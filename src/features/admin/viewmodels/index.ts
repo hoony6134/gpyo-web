@@ -1,8 +1,9 @@
 export {
   type AdminStatus,
-  type ContestType,
-  type KnownGroup,
+  type Group,
+  type GroupVersion,
   type Member,
+  type Org,
   type TrusteeStatus,
   type TurnoutVisibility,
   type VersionResult,

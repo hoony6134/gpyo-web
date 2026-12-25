@@ -15,14 +15,16 @@ export type Role =
 export type ResourceType = 'SYSTEM' | 'ORGANIZATION' | 'ELECTION_EVENT' | 'ELECTION' | 'GROUP';
 
 export type Grant = {
-  id?: string;
+  id: string;
+  userId: string;
+  /** role 과 permission 중 하나만 있다 */
   role: Role | null;
-  permission?: string | null;
+  permission: string | null;
   resourceType: ResourceType;
+  /** SYSTEM 이면 null */
   resourceId: string | null;
-  /** 규약에는 없다. 서버가 주면 메뉴에 단체 이름을 보여 준다. */
-  resourceName?: string | null;
-  expiresAt?: string | null;
+  note?: string | null;
+  expiresAt: string | null;
 };
 
 /** GET /me */

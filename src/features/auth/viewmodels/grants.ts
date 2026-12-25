@@ -17,11 +17,10 @@ export function roleLabel(grants: Grant[] | undefined): string {
   return role ? labels[role] : '권한 없음';
 }
 
-/** 내가 관리 권한을 가진 단체 */
-export function orgsOf(grants: Grant[] | undefined): { id: string; name: string }[] {
-  const seen = new Map<string, string>();
+/** 내가 권한을 받은 단체의 id. 이름은 권한 부여에 들어 있지 않다(GET /orgs 로 찾는다). */
+export function orgIdsOf(grants: Grant[] | undefined): string[] {
+  const ids = new Set<string>();
   for (const g of grants ?? [])
-    if (g.resourceType === 'ORGANIZATION' && g.resourceId)
-      seen.set(g.resourceId, g.resourceName ?? g.resourceId);
-  return [...seen].map(([id, name]) => ({ id, name }));
+    if (g.resourceType === 'ORGANIZATION' && g.resourceId) ids.add(g.resourceId);
+  return [...ids];
 }
