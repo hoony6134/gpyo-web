@@ -4,11 +4,12 @@ const clamp = (v: number) => Math.max(0, Math.min(100, v));
 
 /**
  * 진행 막대. `threshold`(개표 기준 %)를 주면 기준 구간을 짙게 칠하고 그 끝에 눈금을 낸다.
- * 기준에 못 미친 막대는 경고색으로 그린다.
+ * 기준에 못 미친 막대는 경고색으로 그린다. `marks`(마일스톤 %)는 가는 눈금으로만 낸다: 색을 바꾸지 않는다.
  */
 export function ProgressBar({
   value,
   threshold,
+  marks,
   tone,
   size = 'sm',
   label,
@@ -46,6 +47,15 @@ export function ProgressBar({
         )}
         style={{ width: `${pct}%` }}
       />
+      {marks?.map((m) => (
+        <div
+          key={m}
+          aria-hidden="true"
+          data-mark="milestone"
+          className="bg-ink-3 absolute inset-y-0 -ml-px w-0.5 opacity-70"
+          style={{ left: `${clamp(m)}%` }}
+        />
+      ))}
       {th !== undefined && (
         <div
           aria-hidden="true"
@@ -63,6 +73,8 @@ export namespace ProgressBar {
     value: number;
     /** 0–100. 개표 기준 위치 */
     threshold?: number;
+    /** 0–100. 마일스톤 위치. 보여 주기만 하는 눈금이다 */
+    marks?: number[];
     tone?: 'accent' | 'warning' | 'muted';
     size?: 'sm' | 'md';
     label: string;
