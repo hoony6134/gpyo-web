@@ -19,16 +19,20 @@ import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatNumber } from '@/common/utils';
 import {
   type ElectionForm,
+  candidatesOf,
   defaultElectionForm,
+  materialDraftsOf,
   optionsOf,
   toCreateInput,
   useCreateElection,
   useManagedOrgs,
   useVersionChoices,
   validateElectionForm,
+  withMaterials,
+  withOptionsText,
 } from '@/features/admin/viewmodels';
 
-import { ChipNumber, ChipSelect, SettingRow } from '../components';
+import { ChipNumber, ChipSelect, MaterialsEditor, SettingRow } from '../components';
 
 const approvals = [
   '수동 승인 (명부 추가·제외)',
@@ -46,12 +50,14 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
   const [pickedOrg, setPickedOrg] = useState('');
   const org = orgs.find((o) => o.id === pickedOrg)?.id ?? orgs[0]?.id;
   const [errors, setErrors] = useState<string[]>([]);
+  const [submitted, setSubmitted] = useState(false);
   const versions = useVersionChoices(org);
   const create = useCreateElection();
 
   const set = <K extends keyof ElectionForm>(key: K, value: ElectionForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   const picked = versions.choices.find((v) => v.id === form.groupVersionId);
+  const candidates = candidatesOf(form);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -62,6 +68,7 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
     );
     if (!org) found.unshift('선거를 만들 수 있는 단체가 없어요.');
     setErrors(found);
+    setSubmitted(true);
     if (found.length || !org) return;
     create.mutate(
       { org, input: toCreateInput(form) },
@@ -191,7 +198,7 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 <TextArea
                   rows={4}
                   value={form.optionsText}
-                  onChange={(e) => set('optionsText', e.target.value)}
+                  onChange={(e) => setForm((f) => withOptionsText(f, e.target.value))}
                   placeholder={'김하늘\n박바다'}
                 />
               </Field>
@@ -200,6 +207,32 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
               투표용지: {optionsOf(form).join(' · ') || '—'}
             </p>
           </Card>
+
+          {form.contestType !== 'RANKED' && (
+            <Card tone="admin" as="section" className="flex flex-col gap-2">
+              <SectionTitle>후보별 참고 자료</SectionTitle>
+              <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+                정책자료집, 포스터 같은 자료를 링크로 붙여요. 파일은 올릴 수 없고, 주소는 https://
+                로 시작해야 해요. 유권자는 선거 안내와 투표 화면에서 열어 볼 수 있어요.
+              </p>
+              {candidates.length === 0 ? (
+                <p className="text-ink-2 m-0 pt-1 text-[15px]">후보를 먼저 적어 주세요.</p>
+              ) : (
+                <div className="flex flex-col pt-2">
+                  {candidates.map((candidate, i) => (
+                    <MaterialsEditor
+                      key={i}
+                      candidate={candidate}
+                      number={form.contestType === 'SINGLE' ? i + 1 : undefined}
+                      value={materialDraftsOf(form, i)}
+                      onChange={(next) => setForm((f) => withMaterials(f, i, next))}
+                      showAllIssues={submitted}
+                    />
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
 
           <Card tone="admin" as="section" className="px-6 py-2">
             <SectionTitle className="pt-4 pb-1">개표 기준과 연장</SectionTitle>

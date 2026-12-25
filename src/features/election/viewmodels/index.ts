@@ -11,6 +11,7 @@ export {
   type ElectionRules,
   type ElectionStatus,
   type ElectionSummary,
+  type Material,
   type ShareJson,
   type StoredReceipt,
   type Turnout,

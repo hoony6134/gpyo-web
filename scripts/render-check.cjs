@@ -29,6 +29,8 @@ const API = 'https://api.gpyo.test/v1';
 const BOX_ORIGIN = 'https://box.gpyo.test';
 const BOX = `${BOX_ORIGIN}/v1`;
 const NOW = new Date('2027-01-14T12:48:00+09:00');
+// 후보의 참고 자료가 가리키는 바깥 사이트. 새 탭으로만 열리고, 앱이 직접 불러오지는 않는다.
+const MATERIALS = 'https://materials.gpyo.test';
 const SESSION = {
   token: 'render-check-session',
   user: { id: 'u1', name: '김지스트', email: 'gist@gm.gist.ac.kr', studentId: '20245001' },
@@ -107,6 +109,8 @@ async function fakeBackends() {
       turnoutVisibility: 'ELECTORATE',
       electorate: 312,
       votedBase: 0,
+      // 선택지 순서대로 붙인 참고 자료 (gpyo-api 의 Option.detail.materials)
+      materials: [],
       ...extra,
     };
     elections.set(id, e);
@@ -154,7 +158,20 @@ async function fakeBackends() {
     iso(-4, -48),
     iso(7, 12),
     ['김하늘', '박바다', '기권'],
-    { question: '하우스장으로 누구를 선택하시겠어요?', votedBase: 127 },
+    {
+      question: '하우스장으로 누구를 선택하시겠어요?',
+      votedBase: 127,
+      materials: [
+        [
+          { kind: 'POLICY', title: '정책자료집', url: `${MATERIALS}/haneul/policy.pdf` },
+          { kind: 'POSTER', title: '김하늘 선거 포스터', url: `${MATERIALS}/haneul/poster.png` },
+        ],
+        [
+          { kind: 'POLICY', title: '박바다 정책자료집', url: `${MATERIALS}/bada/policy.pdf` },
+          { kind: 'OTHER', title: '공약 소개 영상', url: `${MATERIALS}/bada/video` },
+        ],
+      ],
+    },
   );
   await make(
     'e-rule',
@@ -163,7 +180,21 @@ async function fakeBackends() {
     iso(-3),
     iso(29, 12),
     ['찬성', '반대', '기권'],
-    { turnoutVisibility: 'NONE', electorate: 1283, votedBase: 510 },
+    {
+      turnoutVisibility: 'NONE',
+      electorate: 1283,
+      votedBase: 510,
+      materials: [
+        [
+          { kind: 'OTHER', title: '운영세칙 개정안 전문', url: `${MATERIALS}/rule/draft.pdf` },
+          {
+            kind: 'OTHER',
+            title: '개정 전후 비교표와 개정 이유를 정리한 설명 자료 (하우스연합회 운영위원회)',
+            url: `${MATERIALS}/rule/compare.pdf`,
+          },
+        ],
+      ],
+    },
   );
   await make('e-wing', 'WING 회장 선거', 'FROZEN', iso(140), iso(152), ['이산', '정들', '기권'], {
     turnoutVisibility: 'PUBLIC',
@@ -210,6 +241,7 @@ async function fakeBackends() {
   closed.votedBase = 180;
   closed.decrypted = new Set([0]);
 
+  const materialsOf = (e, i) => e.materials[i] ?? [];
   const voted = (e) => e.votedBase + e.issued.size;
   const summary = (e) => ({
     id: e.id,
@@ -275,6 +307,8 @@ async function fakeBackends() {
   });
   const notFound = [404, { code: 'NOT_FOUND', message: '찾을 수 없어요.' }];
   const log = [];
+  // 초안 만들기로 들어온 본문
+  const created = [];
 
   function api(method, path, headers, body, query) {
     const auth = headers.authorization === `Bearer ${SESSION.token}`;
@@ -312,8 +346,10 @@ async function fakeBackends() {
     if (path === '/elections' && method === 'GET')
       return [200, [...elections.values()].map(summary)];
     if (path === '/orgs/org1/groups' && method === 'GET') return [200, [group]];
-    if (path === '/orgs/org1/elections' && method === 'POST')
+    if (path === '/orgs/org1/elections' && method === 'POST') {
+      created.push(body);
       return [201, { id: 'e-i16', status: 'DRAFT' }];
+    }
     if (path === '/groups/g1/versions' && method === 'GET') return [200, versions];
     if (path === '/groups/g1/versions' && method === 'POST') {
       const result = upload();
@@ -363,6 +399,15 @@ async function fakeBackends() {
             title: e.title,
             // 확정 전에는 발급 키와 위원 키가 정해지지 않아 선거 정의가 없다
             election: e.status === 'DRAFT' ? null : e.election,
+            contests: e.election.contests.map((c) => ({
+              title: c.title,
+              type: 'SINGLE',
+              options: c.options.map((label, i) => ({
+                label,
+                number: label === '기권' ? null : i + 1,
+                materials: materialsOf(e, i),
+              })),
+            })),
             status: e.status,
             opensAt: e.opensAt,
             closesAt: e.closesAt,
@@ -438,7 +483,7 @@ async function fakeBackends() {
               options: c.options.map((label, i) => ({
                 label,
                 number: label === '기권' ? null : i + 1,
-                detail: null,
+                detail: materialsOf(e, i).length ? { materials: materialsOf(e, i) } : null,
               })),
             })),
             rules,
@@ -518,6 +563,21 @@ async function fakeBackends() {
       'access-control-allow-headers': 'authorization, content-type, accept',
       'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS',
     };
+    await context.route(`${MATERIALS}/**`, async (route) => {
+      const req = route.request();
+      log.push({
+        to: 'materials',
+        method: req.method(),
+        path: new URL(req.url()).pathname,
+        query: '',
+        headers: await req.allHeaders(),
+      });
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        body: '<!doctype html><title>자료</title><p>바깥 사이트의 자료</p>',
+      });
+    });
     for (const [base, handler, name] of [
       [API, api, 'api'],
       [BOX, box, 'box'],
@@ -563,6 +623,7 @@ async function fakeBackends() {
   return {
     attach,
     log,
+    created,
     elections,
     c15Receipts,
     trusteeKey: (e, i) => ({
@@ -661,6 +722,22 @@ async function fakeBackends() {
         );
     });
   const go = (page, path) => page.goto(`${WEB}${path}`);
+  /** 참고 자료 링크: 정해진 수만큼 있고, 모두 https 이며 새 탭에서 열리고, 앱이 바깥 자원을 끼워 넣지 않았다 */
+  async function checkMaterialLinks(page, name, count) {
+    const found = await page.evaluate(() => ({
+      links: [...document.querySelectorAll('a[target="_blank"]')].map((a) => ({
+        href: a.getAttribute('href'),
+        rel: a.getAttribute('rel'),
+      })),
+      embedded: document.querySelectorAll('iframe, embed, object, img[src^="http"]').length,
+    }));
+    if (found.links.length !== count)
+      problems.push(`[materials] ${name}: 자료 링크 ${found.links.length}개 (예상 ${count}개)`);
+    for (const a of found.links)
+      if (!a.href.startsWith(`${MATERIALS}/`) || a.rel !== 'noreferrer noopener')
+        problems.push(`[materials] ${name}: 링크가 예상과 달라요 ${JSON.stringify(a)}`);
+    if (found.embedded) problems.push(`[materials] ${name}: 바깥 자원을 끼워 넣었어요`);
+  }
 
   // ── 투표자 (390×844) ──
   {
@@ -691,11 +768,35 @@ async function fakeBackends() {
     await shot(page, 'voter-02-home');
     await page.getByRole('link', { name: '투표하러 가기' }).first().click();
     await page.getByRole('button', { name: '투표하기' }).waitFor();
+    await checkMaterialLinks(page, 'voter-03-detail', 4);
     await shot(page, 'voter-03-detail');
     await page.getByRole('button', { name: '투표하기' }).click();
     await page.getByRole('radiogroup').waitFor();
     await page.getByRole('radio').first().check({ force: true });
+    await checkMaterialLinks(page, 'voter-04-ballot', 4);
     await shot(page, 'voter-04-ballot');
+    // 자료는 새 탭에서 열리고, 고르던 선택지는 그대로 남는다
+    const before = backends.log.length;
+    const [popup] = await Promise.all([
+      context.waitForEvent('page'),
+      page.getByRole('link', { name: /박바다 정책자료집/ }).click(),
+    ]);
+    await popup.waitForLoadState();
+    if (popup.url() !== `${MATERIALS}/bada/policy.pdf`)
+      problems.push(`[materials] 새 탭의 주소: ${popup.url()}`);
+    if ((await popup.evaluate(() => window.opener)) !== null)
+      problems.push('[materials] 새 탭이 이 화면(opener)을 건드릴 수 있어요');
+    if ((await popup.evaluate(() => document.referrer)) !== '')
+      problems.push('[materials] 새 탭에 어디서 왔는지(referrer)가 전해졌어요');
+    await popup.close();
+    const opened = backends.log.slice(before).filter((c) => c.to === 'materials');
+    if (opened.length !== 1 || 'referer' in opened[0].headers || 'cookie' in opened[0].headers)
+      problems.push(`[materials] 자료 요청이 예상과 달라요: ${JSON.stringify(opened)}`);
+    if (!page.url().endsWith('/elections/e-g16/vote'))
+      problems.push(`[materials] 자료를 열었더니 투표 화면을 벗어났어요: ${page.url()}`);
+    const checked = await page.getByRole('radio').evaluateAll((els) => els.map((el) => el.checked));
+    if (checked.join() !== 'true,false,false')
+      problems.push(`[materials] 자료를 열었더니 고른 선택지가 바뀌었어요: ${checked.join()}`);
     await page.getByRole('button', { name: '다음' }).click();
     await page.getByText('이대로 제출할까요?').waitFor();
     await shot(page, 'voter-05-confirm');
@@ -763,6 +864,18 @@ async function fakeBackends() {
     await shot(page, 'voter-10-not-eligible');
     backends.elections.get('e-rule').eligible = true;
 
+    // 찬반 선거: 선택지에 붙은 자료, 긴 제목
+    await go(page, '/elections/e-rule');
+    await page.getByRole('button', { name: '투표하기' }).waitFor();
+    await checkMaterialLinks(page, 'voter-03c-detail-yes-no', 2);
+    await shot(page, 'voter-03c-detail-yes-no');
+    await page.getByRole('button', { name: '투표하기' }).click();
+    await page.getByRole('radiogroup').waitFor();
+    await checkMaterialLinks(page, 'voter-04c-ballot-yes-no', 2);
+    await shot(page, 'voter-04c-ballot-yes-no');
+    await page.evaluate(() => localStorage.removeItem('gpyo.token.e-rule'));
+    backends.elections.get('e-rule').issued.delete(SESSION.token);
+
     // 개표 위원: 홈에서 들어가, 초안에서는 키를 만들어 내고 마감 뒤에는 비밀키 파일로 부분 복호화
     await go(page, '/');
     await page.getByRole('heading', { name: '개표 위원' }).waitFor();
@@ -797,6 +910,36 @@ async function fakeBackends() {
     await context.close();
   }
 
+  // ── 투표자, 넓은 화면 (1280): 선거 안내와 투표 화면의 참고 자료 ──
+  {
+    const { context, page } = await open({ width: 1280, height: 1040 });
+    // 서버가 규칙에 맞지 않는 자료를 주더라도 링크로 만들지 않는다
+    const wing = backends.elections.get('e-wing');
+    wing.materials = [
+      [
+        { kind: 'POLICY', title: '정책자료집', url: 'javascript:alert(1)' },
+        { kind: 'POSTER', title: '포스터', url: 'http://materials.gpyo.test/poster.png' },
+        { kind: 'OTHER', title: '공약', url: `${MATERIALS}/wing/pledge` },
+      ],
+    ];
+    await go(page, '/elections/e-wing');
+    await page.getByText('WING 회장 선거').waitFor();
+    await checkMaterialLinks(page, 'voter-1280-03b-detail-unsafe-dropped', 1);
+    wing.materials = [];
+
+    await go(page, '/elections/e-rule');
+    await page.getByRole('button', { name: '투표하기' }).waitFor();
+    await checkMaterialLinks(page, 'voter-1280-03c-detail-yes-no', 2);
+    await shot(page, 'voter-1280-03c-detail-yes-no');
+    await page.getByRole('button', { name: '투표하기' }).click();
+    await page.getByRole('radiogroup').waitFor();
+    await page.getByRole('radio').first().check({ force: true });
+    await checkMaterialLinks(page, 'voter-1280-04c-ballot-yes-no', 2);
+    await shot(page, 'voter-1280-04c-ballot-yes-no');
+    backends.elections.get('e-rule').issued.delete(SESSION.token);
+    await context.close();
+  }
+
   // ── 관리자 (1280, 390) ──
   for (const [label, width, height] of [
     ['1280', 1280, 1040],
@@ -811,6 +954,53 @@ async function fakeBackends() {
     await page.getByText('투표 규칙을 정해 주세요').waitFor();
     await page.getByRole('radio', { name: '투표권자만' }).click();
     await shot(page, `admin-${label}-02-settings`);
+    // 후보별 참고 자료: 줄을 더하고, 잘못 적은 주소는 그 자리에서 알려 준다
+    await page.getByLabel('선거 이름').fill('제16대 I하우스장 선거');
+    await page.getByLabel('후보 (한 줄에 하나, 기호순)').fill('나목련\n도라지');
+    await page.getByLabel('명단 버전').selectOption('gv3');
+    await page.getByRole('button', { name: '나목련 자료 추가' }).click();
+    await page.getByLabel('나목련 자료 1 제목').fill('정책자료집');
+    await page.getByLabel('나목련 자료 1 주소').fill(`${MATERIALS}/mokryeon/policy.pdf`);
+    await page.getByRole('button', { name: '나목련 자료 추가' }).click();
+    await page.getByLabel('나목련 자료 2 종류').selectOption('POSTER');
+    await page.getByLabel('나목련 자료 2 제목').fill('나목련 선거 포스터');
+    await page.getByLabel('나목련 자료 2 주소').fill('http://materials.gpyo.test/poster.png');
+    await page.getByRole('button', { name: '도라지 자료 추가' }).click();
+    await page.getByLabel('도라지 자료 1 종류').selectOption('OTHER');
+    await page.getByLabel('도라지 자료 1 제목').fill('공약 소개 영상');
+    await page.getByText('주소는 https:// 로 시작해야 해요.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '초안 만들기' }).click();
+    await page.getByText('참고 자료를 확인해 주세요: 나목련, 도라지').waitFor();
+    await page.getByText('주소를 적어 주세요.').waitFor();
+    await shot(page, `admin-${label}-02b-settings-materials`);
+    if (backends.created.length)
+      problems.push('[materials] 잘못된 자료가 있는데 초안을 만들었어요');
+    await page
+      .getByLabel('나목련 자료 2 주소')
+      .fill(`${MATERIALS.replace('https', 'HTTPS')}/mokryeon/poster.png`);
+    await page.getByRole('button', { name: '도라지 자료 1 삭제' }).click();
+    await page.getByRole('button', { name: '초안 만들기' }).click();
+    await page.getByRole('heading', { name: '위원을 지정하고 확정해 주세요' }).waitFor();
+    const sent = JSON.stringify(backends.created.pop()?.contests[0].options);
+    const want = JSON.stringify([
+      {
+        label: '나목련',
+        number: 1,
+        detail: {
+          materials: [
+            { kind: 'POLICY', title: '정책자료집', url: `${MATERIALS}/mokryeon/policy.pdf` },
+            {
+              kind: 'POSTER',
+              title: '나목련 선거 포스터',
+              url: `${MATERIALS}/mokryeon/poster.png`,
+            },
+          ],
+        },
+      },
+      { label: '도라지', number: 2 },
+      { label: '기권' },
+    ]);
+    if (sent !== want) problems.push(`[materials] 초안 본문의 선택지: ${sent}`);
     await go(page, '/admin/roster');
     await page.getByRole('heading', { name: '2026-2 하우스 거주자' }).waitFor();
     await page.getByLabel('명단 파일').setInputFiles({

@@ -1,4 +1,10 @@
-import { type ElectionDetail, type ElectionStatus, type Turnout } from '@/features/election/models';
+import { safeMaterials } from '@/common/utils';
+import {
+  type ElectionDetail,
+  type ElectionStatus,
+  type Material,
+  type Turnout,
+} from '@/features/election/models';
 
 export type Phase = 'upcoming' | 'open' | 'counting' | 'published';
 
@@ -51,6 +57,19 @@ export const quorumPctOf = (
     : null;
 
 export const isAbstain = (option: string) => option.trim() === '기권';
+
+/**
+ * 문항 k 의 선택지 o 에 붙은 참고 자료. 선택지 이름이 선거 정의와 같을 때만, 규칙에 맞는 링크만 돌려준다.
+ */
+export function materialsOf(
+  detail: Pick<ElectionDetail, 'election' | 'contests'>,
+  k: number,
+  o: number,
+): Material[] {
+  const option = detail.contests?.[k]?.options?.[o];
+  if (!option || option.label !== detail.election.contests[k]?.options[o]) return [];
+  return safeMaterials(option.materials);
+}
 
 /** "비밀투표 · 1명 선택" */
 export function methodLabel(detail: Pick<ElectionDetail, 'election' | 'contestTypes'>): string {

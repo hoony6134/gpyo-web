@@ -1,8 +1,10 @@
 import { type BoardJson, type ElectionJson, type ShareJson } from 'gpyo-crypto';
 
+import { type Material } from '@/common/utils';
+
 // gpyo-api 와 gpyo-box 의 응답을 손으로 옮긴 타입 (gpyo-docs/API.md).
 
-export type { BoardJson, ElectionJson, ShareJson };
+export type { BoardJson, ElectionJson, Material, ShareJson };
 
 export type ElectionStatus =
   | 'DRAFT'
@@ -76,6 +78,15 @@ export type ElectionInfo = {
     trustee: { index: number; keySubmitted: boolean } | null;
     permissions: string[];
   };
+  /**
+   * 문항과 선택지, 선택지별 참고 자료. 순서는 `election.contests[].options` 와 같다.
+   * 참고 자료는 여기에만 있고 선거 정의(ElectionJson)에는 들어 있지 않다. 옛 서버는 주지 않는다.
+   */
+  contests?: {
+    title: string;
+    type: string;
+    options: { label: string; number: number | null; materials?: Material[] }[];
+  }[];
   /** 규약에는 아직 없다. 서버가 주면 순위 투표 문항을 구분하는 데 쓴다. */
   contestTypes?: ContestType[];
 };

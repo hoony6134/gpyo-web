@@ -16,6 +16,7 @@ import { cn } from '@/common/utils';
 import {
   type ElectionDetail,
   hasRankedContest,
+  materialsOf,
   phaseOf,
   prepareDraft,
   useBallotDraft,
@@ -94,6 +95,7 @@ function BallotForm({ detail }: { detail: ElectionDetail }) {
                 number={o + 1}
                 label={option}
                 checked={choices[k] === o}
+                materials={materialsOf(detail, k, o)}
                 onChange={() => setChoices((prev) => prev.map((v, i) => (i === k ? o : v)))}
               />
             ))}

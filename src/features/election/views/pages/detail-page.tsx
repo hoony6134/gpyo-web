@@ -25,6 +25,7 @@ import {
   TokenUnavailableError,
   hasRankedContest,
   isAbstain,
+  materialsOf,
   methodLabel,
   phaseOf,
   quorumPctOf,
@@ -35,7 +36,7 @@ import {
   useTurnout,
 } from '@/features/election/viewmodels';
 
-import { QueryState, QuorumMeter } from '../components';
+import { MaterialLinks, QueryState, QuorumMeter } from '../components';
 
 export function DetailPage({ id }: DetailPage.Props) {
   const navigate = useNavigate();
@@ -129,12 +130,15 @@ export function DetailPage({ id }: DetailPage.Props) {
               .map(({ option, o }) => (
                 <div
                   key={o}
-                  className="border-line flex items-center gap-3.5 border-b py-3.5 last:border-b-0"
+                  className="border-line flex flex-col gap-3 border-b py-3.5 last:border-b-0"
                 >
-                  <span className="bg-chip flex size-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-bold">
-                    {o + 1}
-                  </span>
-                  <span className="min-w-0 flex-1 text-base font-semibold">{option}</span>
+                  <div className="flex items-center gap-3.5">
+                    <span className="bg-chip flex size-10 shrink-0 items-center justify-center rounded-xl text-[17px] font-bold">
+                      {o + 1}
+                    </span>
+                    <span className="min-w-0 flex-1 text-base font-semibold">{option}</span>
+                  </div>
+                  <MaterialLinks materials={materialsOf(detail, k, o)} />
                 </div>
               ))}
           </Card>

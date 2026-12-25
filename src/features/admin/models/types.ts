@@ -1,4 +1,7 @@
 // gpyo-api 의 관리용 요청·응답을 손으로 옮긴 타입 (gpyo-docs/API.md, gpyo-api/src 의 DTO).
+import { type Material } from '@/common/utils';
+
+export type { Material };
 
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
 /** 서버가 받는 문항 유형 */
@@ -23,7 +26,8 @@ export type ElectionRulesInput = {
   showQuorumProgress: boolean;
 };
 
-export type OptionInput = { label: string; number?: number };
+/** `detail.materials` 는 후보에 붙이는 참고 자료 링크다. 없으면 `detail` 을 보내지 않는다. */
+export type OptionInput = { label: string; number?: number; detail?: { materials: Material[] } };
 
 /** POST /orgs/:org/elections */
 export type CreateElectionInput = {
@@ -64,7 +68,11 @@ export type AdminStatus = {
   contests: {
     title: string;
     type: string;
-    options: { label: string; number: number | null }[];
+    options: {
+      label: string;
+      number: number | null;
+      detail: { materials?: unknown } | null;
+    }[];
   }[];
   rules: {
     quorum?: { enabled?: boolean; turnoutPct?: number };

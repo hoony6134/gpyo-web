@@ -1,5 +1,13 @@
 import { dayjs } from '@/common/lib';
 import {
+  MAX_MATERIALS,
+  type Material,
+  type MaterialIssue,
+  type MaterialKind,
+  isMaterial,
+  parseMaterial,
+} from '@/common/utils';
+import {
   type CreateElectionInput,
   type OptionInput,
   type TurnoutVisibility,
@@ -7,6 +15,9 @@ import {
 
 /** 화면에서 고르는 안건 유형. 순위 투표는 서버가 아직 받지 않는다. */
 export type FormContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
+
+/** 참고 자료 한 줄의 입력값. 제목과 주소가 모두 비어 있으면 없는 줄로 친다. */
+export type MaterialDraft = { kind: MaterialKind; title: string; url: string };
 
 /** 선거 설정 화면의 입력값 */
 export type ElectionForm = {
@@ -16,6 +27,11 @@ export type ElectionForm = {
   contestTitle: string;
   contestType: FormContestType;
   optionsText: string;
+  /**
+   * 후보별 참고 자료. 안건 유형마다 따로 두고, 그 유형의 후보(기권을 뺀 선택지) 순서에 맞춘다.
+   * 유형을 바꿨다 돌아와도 적어 둔 자료가 남는다.
+   */
+  materials: Record<'SINGLE' | 'YES_NO', MaterialDraft[][]>;
   groupVersionId: string;
   categoryFilter: string;
   quorumEnabled: boolean;
@@ -45,6 +61,7 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     contestTitle: '',
     contestType: 'SINGLE',
     optionsText: '',
+    materials: { SINGLE: [], YES_NO: [] },
     groupVersionId: '',
     categoryFilter: '',
     quorumEnabled: true,
@@ -76,6 +93,63 @@ export function optionsOf(form: ElectionForm): string[] {
   return form.abstain ? [...base, ABSTAIN] : base;
 }
 
+/** 참고 자료를 붙일 수 있는 선택지: 기권을 뺀 후보(찬반이면 찬성·반대) */
+export const candidatesOf = (form: ElectionForm): string[] =>
+  form.contestType === 'RANKED' ? [] : optionsOf(form).filter((o) => o !== ABSTAIN);
+
+/** 지금 안건 유형에서 후보 i 에 적어 둔 자료 */
+export function materialDraftsOf(form: ElectionForm, i: number): MaterialDraft[] {
+  if (form.contestType === 'RANKED') return [];
+  return form.materials[form.contestType][i] ?? [];
+}
+
+export const emptyMaterial = (): MaterialDraft => ({ kind: 'POLICY', title: '', url: '' });
+
+const isBlank = (m: MaterialDraft) => !m.title.trim() && !m.url.trim();
+
+/** 한 줄에서 잘못된 곳. 빈 줄이거나 맞으면 null. */
+export function materialIssue(m: MaterialDraft): MaterialIssue | null {
+  if (isBlank(m)) return null;
+  const parsed = parseMaterial(m);
+  return isMaterial(parsed) ? null : parsed;
+}
+
+/** 서버에 보낼 자료: 빈 줄을 빼고, 제목과 주소를 다듬는다. 잘못된 줄은 그대로 보내 서버가 거르게 둔다. */
+function materialsToSend(drafts: MaterialDraft[]): Material[] {
+  return drafts
+    .filter((m) => !isBlank(m))
+    .map((m) => {
+      const parsed = parseMaterial(m);
+      return isMaterial(parsed) ? parsed : { ...m, title: m.title.trim(), url: m.url.trim() };
+    });
+}
+
+/** 후보 i 의 자료를 바꾼 입력값 */
+export function withMaterials(form: ElectionForm, i: number, next: MaterialDraft[]): ElectionForm {
+  if (form.contestType === 'RANKED') return form;
+  const all = [...form.materials[form.contestType]];
+  while (all.length <= i) all.push([]);
+  all[i] = next.slice(0, MAX_MATERIALS);
+  return { ...form, materials: { ...form.materials, [form.contestType]: all } };
+}
+
+/**
+ * 후보 목록(한 줄에 하나)을 고친 입력값. 자료가 제 후보를 따라가게 한다:
+ * 이름이 그대로인 후보는 줄이 옮겨져도 자료가 따라가고, 같은 줄에서 이름만 고친 후보는 자료를 그대로 둔다.
+ */
+export function withOptionsText(form: ElectionForm, optionsText: string): ElectionForm {
+  const next = { ...form, optionsText };
+  const before = candidatesOf({ ...form, contestType: 'SINGLE' });
+  const after = candidatesOf({ ...next, contestType: 'SINGLE' });
+  const old = form.materials.SINGLE;
+  const moved = after.map((label, i) => {
+    const from = before.indexOf(label);
+    if (from >= 0) return old[from] ?? [];
+    return before[i] !== undefined && !after.includes(before[i]) ? (old[i] ?? []) : [];
+  });
+  return { ...next, materials: { ...form.materials, SINGLE: moved } };
+}
+
 /** 입력값에서 잘못된 곳을 찾는다. 없으면 빈 배열. */
 export function validateElectionForm(form: ElectionForm, electorate?: number): string[] {
   const errors: string[] = [];
@@ -88,6 +162,10 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
   if (candidates.length < (form.contestType === 'YES_NO' ? 2 : 1))
     errors.push('후보(선택지)를 한 줄에 하나씩 적어 주세요.');
   if (new Set(candidates).size !== candidates.length) errors.push('같은 선택지가 두 번 있어요.');
+  const badMaterials = candidates.filter((_, i) =>
+    materialDraftsOf(form, i).some((m) => materialIssue(m)),
+  );
+  if (badMaterials.length) errors.push(`참고 자료를 확인해 주세요: ${badMaterials.join(', ')}`);
   if (!form.groupVersionId.trim()) errors.push('명단 버전을 골라 주세요.');
   if (form.quorumEnabled && !(form.quorumPct > 0 && form.quorumPct <= 100))
     errors.push('개표 기준은 1–100% 사이여야 해요.');
@@ -102,11 +180,20 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
   return errors;
 }
 
-/** 서버에 보내는 선택지. 후보에는 기호(1부터)를 붙이고, 찬반과 기권에는 붙이지 않는다. */
+/**
+ * 서버에 보내는 선택지. 후보에는 기호(1부터)를 붙이고, 찬반과 기권에는 붙이지 않는다.
+ * 참고 자료가 있는 후보에만 `detail.materials` 를 싣는다.
+ */
 export function optionInputsOf(form: ElectionForm): OptionInput[] {
-  return optionsOf(form).map((label, i) =>
-    form.contestType === 'SINGLE' && label !== ABSTAIN ? { label, number: i + 1 } : { label },
-  );
+  return optionsOf(form).map((label, i) => {
+    if (label === ABSTAIN) return { label };
+    const materials = materialsToSend(materialDraftsOf(form, i));
+    return {
+      label,
+      ...(form.contestType === 'SINGLE' ? { number: i + 1 } : {}),
+      ...(materials.length ? { detail: { materials } } : {}),
+    };
+  });
 }
 
 export function toCreateInput(form: ElectionForm): CreateElectionInput {
