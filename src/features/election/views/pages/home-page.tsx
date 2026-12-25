@@ -206,7 +206,13 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
             을 할 수 있어요.
           </p>
         )}
-        <Button variant="secondary" size="sm" className="mt-2" onClick={() => setAsking(true)}>
+        <Button
+          block
+          variant="secondary"
+          size="sm"
+          className="mt-2"
+          onClick={() => setAsking(true)}
+        >
           로그아웃
         </Button>
       </div>

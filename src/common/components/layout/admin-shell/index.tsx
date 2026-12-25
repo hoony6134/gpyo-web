@@ -52,9 +52,7 @@ export function AdminShell({ items, footer, children }: AdminShell.Props) {
       <main className="box-border flex min-w-0 flex-1 flex-col gap-6 px-10 pt-10 pb-14 max-[760px]:gap-4 max-[760px]:px-4 max-[760px]:pt-5 max-[760px]:pb-10">
         {children}
         {footer && (
-          <div className="mt-auto flex flex-col items-start gap-3 pt-6 min-[761px]:hidden">
-            {footer}
-          </div>
+          <div className="mt-auto flex flex-col gap-3 pt-6 min-[761px]:hidden">{footer}</div>
         )}
       </main>
     </div>
