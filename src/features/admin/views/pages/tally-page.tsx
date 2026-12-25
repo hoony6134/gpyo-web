@@ -16,12 +16,13 @@ import { useAdminStatus, useElectionAction } from '@/features/admin/viewmodels';
 import {
   type ElectionStatus,
   BoardCheckPanel,
+  isRankedContest,
   phaseOf,
   quorumPctOf,
   useElectionInfo,
 } from '@/features/election';
 
-import { StatTile } from '../components';
+import { StatTile, TieBreakCard } from '../components';
 
 type StepState = 'done' | 'current' | 'todo';
 
@@ -74,7 +75,9 @@ export function TallyPage({ id }: TallyPage.Props) {
     },
     {
       title: '집계',
-      desc: '게시판을 검증한 뒤 합계만 복호화한 결과를 저장해요.',
+      desc: action.verifying
+        ? `게시판의 표를 하나씩 검증하고 있어요. ${formatNumber(action.verifying.verified)} / ${formatNumber(action.verifying.total)}건을 마쳤어요. 이 화면을 닫지 말아 주세요.`
+        : '게시판을 검증한 뒤 합계만 복호화한 결과를 저장해요. 표가 많으면 몇 분 걸릴 수 있어요.',
       state: tallied ? 'done' : closed && allIn ? 'current' : 'todo',
     },
     {
@@ -156,7 +159,7 @@ export function TallyPage({ id }: TallyPage.Props) {
                 disabled={current?.title !== '집계' || action.isPending}
                 onClick={() => action.mutate('tally')}
               >
-                집계하기
+                {action.verifying ? '집계하는 중' : '집계하기'}
               </Button>
               <Button
                 size="sm"
@@ -170,6 +173,10 @@ export function TallyPage({ id }: TallyPage.Props) {
               </Button>
             </div>
           </Card>
+
+          {info?.election && tallied && info.election.contests.some(isRankedContest) && (
+            <TieBreakCard id={id} election={info.election} published={published} />
+          )}
 
           <Card tone="admin" as="section" className="flex flex-col gap-4">
             <SectionTitle>오차</SectionTitle>

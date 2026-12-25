@@ -5,7 +5,19 @@ export type { Material };
 
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
 /** 서버가 받는 문항 유형 */
-export type ContestType = 'SINGLE' | 'YES_NO';
+export type ContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
+
+/** 순위 선택 문항에서 과반을 따지는 분모 */
+export type RankedDenominator = 'continuing' | 'valid' | 'counted';
+/** 순위 선택 문항에서 최저 득표가 같을 때 */
+export type RankedTieBreak = 'stop' | 'lookback';
+/** 순위 선택 문항의 설정. 확정하면 선거 정의에 들어가 공개되고 바꿀 수 없다. */
+export type RankedInput = {
+  /** 아무 순위도 적지 않는 표(기권)를 받을지 */
+  allowBlank: boolean;
+  denominator: RankedDenominator;
+  tieBreak: RankedTieBreak;
+};
 
 /** GET /orgs 의 한 항목 */
 export type Org = { id: string; slug: string; name: string };
@@ -34,7 +46,7 @@ export type CreateElectionInput = {
   title: string;
   opensAt: string;
   closesAt: string;
-  contests: { title: string; type: ContestType; options: OptionInput[] }[];
+  contests: { title: string; type: ContestType; options: OptionInput[]; ranked?: RankedInput }[];
   rules: ElectionRulesInput;
   groupVersionId: string;
   categoryFilter?: string;
@@ -46,6 +58,15 @@ export type CreateElectionInput = {
 
 /** 선거를 만들거나 상태를 바꾸는 요청의 응답 */
 export type ElectionRef = { id: string; status: string };
+
+/**
+ * POST /elections/:id/tally 의 응답. 게시판 검증이 한 요청에 끝나지 않으면 `verifying` 이 온다(HTTP 202).
+ * 같은 요청을 다시 보내면 이어서 한다.
+ */
+export type TallyProgress = ElectionRef & { verifying?: { verified: number; total: number } };
+
+/** GET /elections/:id/tally: 개표했지만 아직 공표하지 않은 결과. 모양은 공표된 결과와 같다. */
+export type TallyPreview = { counts: number[][]; outcome: unknown; ballots: number };
 
 export type TrusteeStatus = {
   /** 위원 번호(0부터) */

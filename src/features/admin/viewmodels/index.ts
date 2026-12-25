@@ -4,6 +4,8 @@ export {
   type GroupVersion,
   type Member,
   type Org,
+  type RankedDenominator,
+  type RankedTieBreak,
   type TrusteeStatus,
   type TurnoutVisibility,
   type VersionResult,

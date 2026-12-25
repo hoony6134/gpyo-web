@@ -32,7 +32,7 @@ import {
   withOptionsText,
 } from '@/features/admin/viewmodels';
 
-import { ChipNumber, ChipSelect, MaterialsEditor, SettingRow } from '../components';
+import { ChipNumber, ChipSelect, MaterialsEditor, RankedSettings, SettingRow } from '../components';
 
 const approvals = [
   '명부에 사람을 넣거나 빼는 수동 승인',
@@ -182,7 +182,7 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 options={[
                   { value: 'SINGLE', label: '1명 선택' },
                   { value: 'YES_NO', label: '찬반' },
-                  { value: 'RANKED', label: '순위 (준비 중)', disabled: true },
+                  { value: 'RANKED', label: '순위 선택' },
                 ]}
               />
             </Choice>
@@ -193,46 +193,57 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 placeholder="하우스장으로 누구를 선택하시겠어요?"
               />
             </Field>
-            {form.contestType === 'SINGLE' && (
+            {form.contestType !== 'YES_NO' && (
               <Field label="후보 (한 줄에 하나, 기호순)">
                 <TextArea
                   rows={4}
                   value={form.optionsText}
                   onChange={(e) => setForm((f) => withOptionsText(f, e.target.value))}
-                  placeholder={'김하늘\n박바다'}
+                  placeholder={
+                    form.contestType === 'RANKED' ? '김하늘\n박바다\n이산들' : '김하늘\n박바다'
+                  }
                 />
               </Field>
             )}
             <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
               투표용지: {optionsOf(form).join(', ') || '—'}
+              {form.contestType === 'RANKED' && form.abstain && optionsOf(form).length > 0
+                ? ', 기권'
+                : ''}
             </p>
+            {form.contestType === 'RANKED' && (
+              <RankedSettings
+                denominator={form.rankedDenominator}
+                tieBreak={form.rankedTieBreak}
+                onDenominator={(v) => set('rankedDenominator', v)}
+                onTieBreak={(v) => set('rankedTieBreak', v)}
+              />
+            )}
           </Card>
 
-          {form.contestType !== 'RANKED' && (
-            <Card tone="admin" as="section" className="flex flex-col gap-2">
-              <SectionTitle>후보별 참고 자료</SectionTitle>
-              <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
-                정책자료집, 포스터 같은 자료를 링크로 붙여요. 파일은 올릴 수 없고, 주소는 https://
-                로 시작해야 해요. 유권자는 선거 안내와 투표 화면에서 열어 볼 수 있어요.
-              </p>
-              {candidates.length === 0 ? (
-                <p className="text-ink-2 m-0 pt-1 text-[15px]">후보를 먼저 적어 주세요.</p>
-              ) : (
-                <div className="flex flex-col pt-2">
-                  {candidates.map((candidate, i) => (
-                    <MaterialsEditor
-                      key={i}
-                      candidate={candidate}
-                      number={form.contestType === 'SINGLE' ? i + 1 : undefined}
-                      value={materialDraftsOf(form, i)}
-                      onChange={(next) => setForm((f) => withMaterials(f, i, next))}
-                      showAllIssues={submitted}
-                    />
-                  ))}
-                </div>
-              )}
-            </Card>
-          )}
+          <Card tone="admin" as="section" className="flex flex-col gap-2">
+            <SectionTitle>후보별 참고 자료</SectionTitle>
+            <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+              정책자료집, 포스터 같은 자료를 링크로 붙여요. 파일은 올릴 수 없고, 주소는 https:// 로
+              시작해야 해요. 유권자는 선거 안내와 투표 화면에서 열어 볼 수 있어요.
+            </p>
+            {candidates.length === 0 ? (
+              <p className="text-ink-2 m-0 pt-1 text-[15px]">후보를 먼저 적어 주세요.</p>
+            ) : (
+              <div className="flex flex-col pt-2">
+                {candidates.map((candidate, i) => (
+                  <MaterialsEditor
+                    key={i}
+                    candidate={candidate}
+                    number={form.contestType !== 'YES_NO' ? i + 1 : undefined}
+                    value={materialDraftsOf(form, i)}
+                    onChange={(next) => setForm((f) => withMaterials(f, i, next))}
+                    showAllIssues={submitted}
+                  />
+                ))}
+              </div>
+            )}
+          </Card>
 
           <Card tone="admin" as="section" className="px-6 py-2">
             <SectionTitle className="pt-4 pb-1">개표 기준과 연장</SectionTitle>
@@ -300,7 +311,11 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
             </SettingRow>
             <SettingRow
               title="기권 선택지"
-              description="기권은 투표율에 포함되고 득표에는 포함되지 않아요."
+              description={
+                form.contestType === 'RANKED'
+                  ? '어느 후보에게도 순위를 주지 않는 표예요. 투표율에 포함되고 득표에는 포함되지 않아요.'
+                  : '기권은 투표율에 포함되고 득표에는 포함되지 않아요.'
+              }
             >
               <Switch
                 label="기권 선택지"

@@ -10,11 +10,17 @@ import {
 import {
   type CreateElectionInput,
   type OptionInput,
+  type RankedDenominator,
+  type RankedTieBreak,
   type TurnoutVisibility,
 } from '@/features/admin/models';
 
-/** 화면에서 고르는 안건 유형. 순위 투표는 서버가 아직 받지 않는다. */
+/** 화면에서 고르는 안건 유형 */
 export type FormContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
+
+/** 순위 선택에 필요한 후보 수. 표 한 장에 순위 조합마다 칸이 하나씩 있어서(최대 256칸) 위쪽에도 한도가 있다. */
+export const RANKED_MIN_CANDIDATES = 3;
+export const rankedMaxCandidates = (abstain: boolean) => (abstain ? 15 : 16);
 
 /** 참고 자료 한 줄의 입력값. 제목과 주소가 모두 비어 있으면 없는 줄로 친다. */
 export type MaterialDraft = { kind: MaterialKind; title: string; url: string };
@@ -28,10 +34,14 @@ export type ElectionForm = {
   contestType: FormContestType;
   optionsText: string;
   /**
-   * 후보별 참고 자료. 안건 유형마다 따로 두고, 그 유형의 후보(기권을 뺀 선택지) 순서에 맞춘다.
-   * 유형을 바꿨다 돌아와도 적어 둔 자료가 남는다.
+   * 후보별 참고 자료. 후보를 직접 적는 유형(1명 선택, 순위 선택)과 찬반을 따로 두고,
+   * 그 유형의 후보(기권을 뺀 선택지) 순서에 맞춘다. 유형을 바꿨다 돌아와도 적어 둔 자료가 남는다.
    */
   materials: Record<'SINGLE' | 'YES_NO', MaterialDraft[][]>;
+  /** 순위 선택: 과반을 따지는 분모 */
+  rankedDenominator: RankedDenominator;
+  /** 순위 선택: 최저 득표가 같을 때 */
+  rankedTieBreak: RankedTieBreak;
   groupVersionId: string;
   categoryFilter: string;
   quorumEnabled: boolean;
@@ -62,6 +72,8 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     contestType: 'SINGLE',
     optionsText: '',
     materials: { SINGLE: [], YES_NO: [] },
+    rankedDenominator: 'continuing',
+    rankedTieBreak: 'stop',
     groupVersionId: '',
     categoryFilter: '',
     quorumEnabled: true,
@@ -82,6 +94,14 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
 
 export const ABSTAIN = '기권';
 
+/** 참고 자료를 담아 두는 칸. 순위 선택은 1명 선택과 같은 후보 목록을 쓴다. */
+const materialSlot = (type: FormContestType): 'SINGLE' | 'YES_NO' =>
+  type === 'YES_NO' ? 'YES_NO' : 'SINGLE';
+
+/**
+ * 투표용지에 실리는 선택지. 순위 선택에서는 기권이 선택지가 아니다:
+ * 아무 순위도 적지 않은 표가 기권이고, 받을지 말지는 문항 설정(allowBlank)으로 보낸다.
+ */
 export function optionsOf(form: ElectionForm): string[] {
   const base =
     form.contestType === 'YES_NO'
@@ -90,18 +110,16 @@ export function optionsOf(form: ElectionForm): string[] {
           .split(/\r?\n/)
           .map((s) => s.trim())
           .filter((s) => s && s !== ABSTAIN);
-  return form.abstain ? [...base, ABSTAIN] : base;
+  return form.abstain && form.contestType !== 'RANKED' ? [...base, ABSTAIN] : base;
 }
 
 /** 참고 자료를 붙일 수 있는 선택지: 기권을 뺀 후보(찬반이면 찬성·반대) */
 export const candidatesOf = (form: ElectionForm): string[] =>
-  form.contestType === 'RANKED' ? [] : optionsOf(form).filter((o) => o !== ABSTAIN);
+  optionsOf(form).filter((o) => o !== ABSTAIN);
 
 /** 지금 안건 유형에서 후보 i 에 적어 둔 자료 */
-export function materialDraftsOf(form: ElectionForm, i: number): MaterialDraft[] {
-  if (form.contestType === 'RANKED') return [];
-  return form.materials[form.contestType][i] ?? [];
-}
+export const materialDraftsOf = (form: ElectionForm, i: number): MaterialDraft[] =>
+  form.materials[materialSlot(form.contestType)][i] ?? [];
 
 export const emptyMaterial = (): MaterialDraft => ({ kind: 'POLICY', title: '', url: '' });
 
@@ -126,11 +144,11 @@ function materialsToSend(drafts: MaterialDraft[]): Material[] {
 
 /** 후보 i 의 자료를 바꾼 입력값 */
 export function withMaterials(form: ElectionForm, i: number, next: MaterialDraft[]): ElectionForm {
-  if (form.contestType === 'RANKED') return form;
-  const all = [...form.materials[form.contestType]];
+  const slot = materialSlot(form.contestType);
+  const all = [...form.materials[slot]];
   while (all.length <= i) all.push([]);
   all[i] = next.slice(0, MAX_MATERIALS);
-  return { ...form, materials: { ...form.materials, [form.contestType]: all } };
+  return { ...form, materials: { ...form.materials, [slot]: all } };
 }
 
 /**
@@ -157,9 +175,15 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
   if (!dayjs(form.opensAt).isValid() || !dayjs(form.closesAt).isValid())
     errors.push('시작과 종료 시각을 정해 주세요.');
   else if (!dayjs(form.closesAt).isAfter(form.opensAt)) errors.push('종료가 시작보다 뒤여야 해요.');
-  if (form.contestType === 'RANKED') errors.push('순위 투표는 준비 중이에요.');
   const candidates = optionsOf(form).filter((o) => o !== ABSTAIN);
-  if (candidates.length < (form.contestType === 'YES_NO' ? 2 : 1))
+  if (form.contestType === 'RANKED') {
+    const max = rankedMaxCandidates(form.abstain);
+    if (candidates.length < RANKED_MIN_CANDIDATES)
+      errors.push(
+        '순위 선택은 후보가 3명 이상일 때 쓸 수 있어요. 후보를 한 줄에 하나씩 적어 주세요.',
+      );
+    else if (candidates.length > max) errors.push(`순위 선택은 후보를 ${max}명까지 둘 수 있어요.`);
+  } else if (candidates.length < (form.contestType === 'YES_NO' ? 2 : 1))
     errors.push('후보(선택지)를 한 줄에 하나씩 적어 주세요.');
   if (new Set(candidates).size !== candidates.length) errors.push('같은 선택지가 두 번 있어요.');
   const badMaterials = candidates.filter((_, i) =>
@@ -190,14 +214,13 @@ export function optionInputsOf(form: ElectionForm): OptionInput[] {
     const materials = materialsToSend(materialDraftsOf(form, i));
     return {
       label,
-      ...(form.contestType === 'SINGLE' ? { number: i + 1 } : {}),
+      ...(form.contestType !== 'YES_NO' ? { number: i + 1 } : {}),
       ...(materials.length ? { detail: { materials } } : {}),
     };
   });
 }
 
 export function toCreateInput(form: ElectionForm): CreateElectionInput {
-  if (form.contestType === 'RANKED') throw new Error('순위 투표는 준비 중이에요.');
   return {
     title: form.title.trim(),
     opensAt: dayjs(form.opensAt).toISOString(),
@@ -207,6 +230,15 @@ export function toCreateInput(form: ElectionForm): CreateElectionInput {
         title: form.contestTitle.trim() || form.title.trim(),
         type: form.contestType,
         options: optionInputsOf(form),
+        ...(form.contestType === 'RANKED'
+          ? {
+              ranked: {
+                allowBlank: form.abstain,
+                denominator: form.rankedDenominator,
+                tieBreak: form.rankedTieBreak,
+              },
+            }
+          : {}),
       },
     ],
     rules: {

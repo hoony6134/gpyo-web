@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type MaterialDraft,
+  candidatesOf,
   defaultElectionForm,
   materialDraftsOf,
   materialIssue,
+  optionsOf,
   toCreateInput,
   validateElectionForm,
   withMaterials,
@@ -58,7 +60,6 @@ describe('선거 설정', () => {
     expect(input.rules.allowEarlyClose).toBe(true);
     expect(input.categoryFilter).toBe('G');
     expect(input.groupVersionId).toBe('gv1');
-    expect(() => toCreateInput({ ...filled(), contestType: 'RANKED' })).toThrow();
   });
 
   it('개표 기준과 재투표 설정이 rules 로 들어간다', () => {
@@ -74,7 +75,78 @@ describe('선거 설정', () => {
     expect(validateElectionForm({ ...filled(), closesAt: filled().opensAt })).toHaveLength(1);
     expect(validateElectionForm({ ...filled(), optionsText: '' })).toHaveLength(1);
     expect(validateElectionForm({ ...filled(), groupVersionId: '' })).toHaveLength(1);
-    expect(validateElectionForm({ ...filled(), contestType: 'RANKED' })).not.toHaveLength(0);
+  });
+
+  it('순위 선택: 후보에 기호를 붙이고, 기권은 선택지가 아니라 문항 설정으로 보낸다', () => {
+    const form = {
+      ...filled(),
+      contestType: 'RANKED' as const,
+      optionsText: '김하늘\n박바다\n이산들',
+    };
+    expect(optionsOf(form)).toEqual(['김하늘', '박바다', '이산들']);
+    expect(toCreateInput(form).contests[0]).toEqual({
+      title: '제16대 G하우스장 선거',
+      type: 'RANKED',
+      options: [
+        { label: '김하늘', number: 1 },
+        { label: '박바다', number: 2 },
+        { label: '이산들', number: 3 },
+      ],
+      ranked: { allowBlank: true, denominator: 'continuing', tieBreak: 'stop' },
+    });
+    expect(
+      toCreateInput({
+        ...form,
+        abstain: false,
+        rankedDenominator: 'valid',
+        rankedTieBreak: 'lookback',
+      }).contests[0].ranked,
+    ).toEqual({ allowBlank: false, denominator: 'valid', tieBreak: 'lookback' });
+    // 다른 유형에는 순위 설정을 보내지 않는다
+    expect('ranked' in toCreateInput(filled()).contests[0]).toBe(false);
+    expect('ranked' in toCreateInput({ ...filled(), contestType: 'YES_NO' }).contests[0]).toBe(
+      false,
+    );
+  });
+
+  it('순위 선택: 후보가 3명 이상이어야 하고, 표 한 장에 담을 수 있는 수를 넘을 수 없다', () => {
+    const ranked = (n: number, abstain = true) => ({
+      ...filled(),
+      contestType: 'RANKED' as const,
+      abstain,
+      optionsText: Array.from({ length: n }, (_, i) => `후보 ${i + 1}`).join('\n'),
+    });
+    expect(validateElectionForm(ranked(2))).toEqual([
+      '순위 선택은 후보가 3명 이상일 때 쓸 수 있어요. 후보를 한 줄에 하나씩 적어 주세요.',
+    ]);
+    expect(validateElectionForm(ranked(3))).toEqual([]);
+    expect(validateElectionForm(ranked(15))).toEqual([]);
+    expect(validateElectionForm(ranked(16))).toEqual(['순위 선택은 후보를 15명까지 둘 수 있어요.']);
+    expect(validateElectionForm(ranked(16, false))).toEqual([]);
+    expect(validateElectionForm(ranked(17, false))).toEqual([
+      '순위 선택은 후보를 16명까지 둘 수 있어요.',
+    ]);
+  });
+
+  it('순위 선택: 1명 선택에서 적어 둔 후보와 참고 자료를 그대로 쓴다', () => {
+    const policy = {
+      kind: 'POLICY' as const,
+      title: '정책자료집',
+      url: 'https://example.org/p.pdf',
+    };
+    const single = withMaterials({ ...filled(), optionsText: '김하늘\n박바다\n이산들' }, 1, [
+      policy,
+    ]);
+    const ranked = { ...single, contestType: 'RANKED' as const };
+    expect(candidatesOf(ranked)).toEqual(['김하늘', '박바다', '이산들']);
+    expect(materialDraftsOf(ranked, 1)).toEqual([policy]);
+    expect(toCreateInput(ranked).contests[0].options[1]).toEqual({
+      label: '박바다',
+      number: 2,
+      detail: { materials: [policy] },
+    });
+    const edited = withMaterials(ranked, 2, [policy]);
+    expect(materialDraftsOf({ ...edited, contestType: 'SINGLE' }, 2)).toEqual([policy]);
   });
 
   it('선거인이 30명 미만이면 실시간 갱신을 막는다', () => {

@@ -9,6 +9,8 @@ import {
   type MembersPage,
   type Org,
   type RosterRow,
+  type TallyPreview,
+  type TallyProgress,
   type UserRef,
   type VersionResult,
 } from './types';
@@ -49,7 +51,11 @@ export const adminApi = (api: ApiClient) => ({
   freeze: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/freeze`),
   close: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/close`),
   status: (id: string) => api.get<AdminStatus>(`/elections/${enc(id)}/admin`),
-  tally: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/tally`),
+  tally: (id: string) => api.post<TallyProgress>(`/elections/${enc(id)}/tally`),
+  tallyPreview: (id: string) => api.get<TallyPreview>(`/elections/${enc(id)}/tally`),
+  /** 순위 선택 문항의 최저 득표 동률을 선거관리 기구가 정한 탈락 순서로 푼다. 공표 전에만. */
+  tieBreak: (id: string, contest: number, order: number[]) =>
+    api.post<ElectionRef>(`/elections/${enc(id)}/tally/tie-break`, { contest, order }),
   publish: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/publish`),
 });
 
