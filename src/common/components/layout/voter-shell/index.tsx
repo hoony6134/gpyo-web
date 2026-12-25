@@ -7,7 +7,7 @@ import { cn } from '@/common/utils';
 import { ChevronLeft, Spinner } from '../../ui';
 
 /**
- * 투표자 화면의 틀. 폭은 480 까지만 넓어지고 가운데에 놓인다.
+ * 투표자 화면의 틀. 폭은 480 까지만 넓어지고 가운데에 놓인다. 넓은 화면에서는 바깥을 한 단계 어둡게 깐다.
  * `tone="plain"` 은 흰 바탕(선택·확인 화면), `tone="grouped"` 는 회색 바탕에 카드를 올리는 화면.
  */
 export function VoterShell({
@@ -17,12 +17,15 @@ export function VoterShell({
   children,
 }: VoterShell.Props) {
   return (
-    <div className={cn('min-h-dvh', tone === 'plain' ? 'bg-surface' : 'bg-bg')}>
+    <div
+      className={cn('min-[520px]:bg-backdrop min-h-dvh', tone === 'plain' ? 'bg-surface' : 'bg-bg')}
+    >
       <Tag
         className={cn(
           'text-ink mx-auto box-border flex min-h-dvh w-full max-w-[480px] flex-col',
           'pt-[max(env(safe-area-inset-top),56px)] pb-[max(env(safe-area-inset-bottom),34px)]',
-          tone === 'plain' ? 'px-6' : 'px-5',
+          'min-[520px]:shadow-[0_0_0_1px_var(--color-line-strong),0_8px_40px_rgb(23_26_31/0.06)]',
+          tone === 'plain' ? 'bg-surface px-6' : 'bg-bg px-5',
           className,
         )}
       >
