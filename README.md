@@ -55,7 +55,7 @@ node scripts/render-check.cjs   # 빌드를 띄워 Chromium으로 주요 화면�
 - CSP는 인라인 스크립트를 막고, 연결은 `gpyo-api`·`gpyo-box`·IdP로만 허용합니다. `referrer`는 `no-referrer`입니다.
 - `gpyo-box`로 가는 요청에는 `Authorization` 헤더, 쿠키, 리퍼러가 없습니다.
 - 기기에 남는 것은 선거별 투표권과 서명, 제출 뒤의 검증 코드뿐입니다. 은닉에 쓴 값과 표를 여는 난수는 메모리에만 있습니다. 세션은 탭을 닫으면 사라집니다(`sessionStorage`).
-- 개표 위원의 비밀키는 파일로만 내려받고 서버로 보내지 않습니다.
+- 개표 위원의 비밀키는 서버로 보내지 않습니다. 브라우저에서 패스키와 복구 문구로 잠근 암호문만 맡기고(`src/features/trustee/models/escrow.ts`), 비밀키·패스키가 내준 값·복구 문구는 메모리에만 둡니다.
 
 ## PWA
 

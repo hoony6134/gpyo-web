@@ -258,8 +258,8 @@ export function TallyPage({ id }: TallyPage.Props) {
               </Link>
             )}
             <span className="text-ink-2 text-[13px] leading-[18px]">
-              위원은 각자 개표 위원 화면에서 비밀키 파일로 제출해요. 한 명이라도 키를 잃으면 개표할
-              수 없어요.
+              위원은 각자 개표 위원 화면에서 맡겨 둔 비밀키를 열어 제출해요. 한 명이라도 키를 잃으면
+              개표할 수 없어요.
             </span>
           </Card>
         </aside>

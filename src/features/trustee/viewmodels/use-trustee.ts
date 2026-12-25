@@ -20,33 +20,103 @@ import {
   parseKeyFile,
 } from '@/features/trustee/models';
 
+import { type KeyVault, type UnlockMethod } from './use-key-vault';
+
 /**
- * 키 만들기 → 비밀키 파일 저장 → 공개키 제출.
- * 비밀키는 이 훅의 상태(메모리)와 내려받은 파일에만 있다. 서버로 가는 것은 { h, pok } 뿐이다.
+ * 키 만들기 → 보관소에 맡기고 되받아 풀어 보기 → 공개키 제출.
+ * 비밀키는 이 훅의 상태(메모리)에만 있다. 서버로 가는 것은 암호문과 { h, pok } 뿐이다.
+ * 맡긴 것이 실제로 풀리는지 확인한 뒤에야 공개키를 낸다.
  */
-export function useTrusteeKeygen(electionId: string, index: number | undefined) {
+export function useTrusteeKeygen(electionId: string, index: number | undefined, vault: KeyVault) {
   const [key, setKey] = useState<{ file: TrusteeKeyFile; pub: TrusteePublic } | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [stored, setStored] = useState(false);
   const submit = useSubmitTrusteeKey(electionId);
+  const { mutateAsync } = submit;
+  const { store, refresh } = vault;
 
-  const generate = useCallback(() => {
-    if (index === undefined) return;
-    setKey(generateTrusteeKey(electionId, index));
-    setSaved(false);
-  }, [electionId, index]);
+  const run = useMutation({
+    mutationFn: async (method: UnlockMethod | null) => {
+      if (index === undefined) throw new Error('개표 위원이 아니에요.');
+      // 맡기기까지 끝났는데 제출만 실패했다면 같은 키로 제출만 다시 한다
+      let k = stored ? key : null;
+      if (!k) {
+        k = generateTrusteeKey(electionId, index);
+        setKey(k);
+        setStored(false);
+        await store(method, { electionId, index, x: k.file.x, h: k.file.h });
+        setStored(true);
+      }
+      await mutateAsync(k.pub);
+      // 공개키가 등록됐으니 보관분의 상태("등록된 키의 것")를 새로 읽는다
+      await refresh();
+    },
+  });
 
-  const save = useCallback(() => {
-    if (!key) return;
-    downloadText(keyFileName(key.file), JSON.stringify(key.file, null, 2));
-    setSaved(true);
+  /** 권하지 않는 덤: 비밀키를 파일로도 내려받는다 */
+  const download = useCallback(() => {
+    if (key) downloadText(keyFileName(key.file), JSON.stringify(key.file, null, 2));
   }, [key]);
 
-  const send = useCallback(() => {
-    if (key && saved) submit.mutate(key.pub, { onSuccess: () => setKey(null) });
-  }, [key, saved, submit]);
-
-  return { generated: !!key, saved, generate, save, send, submit };
+  return { run, stored, canDownload: !!key && run.isSuccess, download };
 }
+
+/** 보관 확인: 맡겨 둔 키를 실제로 풀어 등록된 공개키와 맞춰 본다. 풀린 비밀키는 바로 버린다. */
+export function useEscrowCheck(
+  vault: KeyVault,
+  target: { electionId: string; index: number; h: string } | null,
+) {
+  const { open } = vault;
+  return useMutation({
+    mutationFn: async (method: UnlockMethod | null) => {
+      if (!target) throw new Error('맡겨 둔 키가 없어요.');
+      return (await open(method, target, { fresh: true })).via;
+    },
+  });
+}
+
+/** 파일로 보관하던 비밀키를 보관소로 옮긴다. */
+export function useEscrowImport(info: ElectionInfo | undefined, vault: KeyVault) {
+  const [picked, setPicked] = useState<TrusteeKeyFile | null>(null);
+  const { store } = vault;
+  const pick = useMutation({
+    mutationFn: async (file: File) => {
+      const election = info?.election;
+      const mine = info?.me.trustee;
+      if (!election || !mine) throw new Error('선거 정보를 불러오지 못했어요.');
+      const key = parseKeyFile(await file.text(), {
+        electionId: election.id,
+        trustees: election.trustees,
+      });
+      if (key.index !== mine.index)
+        throw new Error(
+          `${key.index + 1}번 위원의 비밀키 파일이에요. 나는 ${mine.index + 1}번 위원이에요.`,
+        );
+      setPicked(key);
+    },
+  });
+  const save = useMutation({
+    mutationFn: async (method: UnlockMethod | null) => {
+      if (!picked) throw new Error('비밀키 파일을 먼저 골라 주세요.');
+      await store(method, {
+        electionId: picked.electionId,
+        index: picked.index,
+        x: picked.x,
+        h: picked.h,
+      });
+    },
+    onSuccess: () => setPicked(null),
+  });
+  return { picked: !!picked, pick, save };
+}
+
+/** 패스키를 바꾸거나(없던 계정에는) 더한다. 결과가 false 면 이 기기에서는 패스키로 키를 보관할 수 없다. */
+export function usePasskeyChange(vault: KeyVault) {
+  const { changePasskey } = vault;
+  return useMutation({ mutationFn: (method: UnlockMethod | null) => changePasskey(method) });
+}
+
+export type DecryptSource =
+  { kind: 'file'; file: File } | { kind: 'vault'; method: UnlockMethod | null };
 
 /**
  * 부분 복호화를 누가 냈는지는 투표함만 안다. 투표함의 공개 정보에서 읽는다(인증 없이).
@@ -64,25 +134,41 @@ export function useDecryptionStatus(info: ElectionInfo | undefined) {
   });
 }
 
+/** 부분 복호화에 쓸 비밀키를 꺼낸다. 어디서 꺼내든 등록된 공개키의 키인지 확인한다. */
+async function readKey(
+  source: DecryptSource,
+  election: { id: string; trustees: { h: string }[] },
+  index: number,
+  open: KeyVault['open'],
+): Promise<{ index: number; x: string }> {
+  if (source.kind === 'vault') {
+    const h = election.trustees[index]?.h;
+    if (!h) throw new Error('이 선거에 내 공개키가 등록되어 있지 않아요.');
+    const { x } = await open(source.method, { electionId: election.id, index, h });
+    return { index, x };
+  }
+  const key = parseKeyFile(await source.file.text(), {
+    electionId: election.id,
+    trustees: election.trustees,
+  });
+  if (key.index !== index)
+    throw new Error(`${key.index + 1}번 위원의 비밀키 파일이에요. 나는 ${index + 1}번 위원이에요.`);
+  return key;
+}
+
 /**
- * 마감 후: 비밀키 파일을 읽고, 게시판을 내려받아 검증하면서 내 몫을 계산해 투표함에 낸다.
+ * 마감 후: 보관소에서(또는 예전처럼 파일에서) 비밀키를 꺼내고, 게시판을 내려받아 검증하면서 내 몫을 계산해 투표함에 낸다.
  * 비밀키는 워커로만 넘어가고 네트워크로는 나가지 않는다.
  */
-export function useTrusteeDecrypt(info: ElectionInfo | undefined) {
+export function useTrusteeDecrypt(info: ElectionInfo | undefined, vault: KeyVault) {
   const qc = useQueryClient();
+  const { open } = vault;
   return useMutation({
-    mutationFn: async (file: File) => {
+    mutationFn: async (source: DecryptSource) => {
       const election = info?.election;
       const mine = info?.me.trustee;
       if (!info || !election || !mine) throw new Error('선거 정보를 불러오지 못했어요.');
-      const key = parseKeyFile(await file.text(), {
-        electionId: election.id,
-        trustees: election.trustees,
-      });
-      if (key.index !== mine.index)
-        throw new Error(
-          `${key.index + 1}번 위원의 비밀키 파일이에요. 나는 ${mine.index + 1}번 위원이에요.`,
-        );
+      const key = await readKey(source, election, mine.index, open);
       const board = await fetchBoard(info.boxUrl, election.id);
       if (board.election.id !== election.id) throw new Error('다른 선거의 게시판이에요.');
       const out = await runBoardJobAsync({ kind: 'decrypt', board, index: key.index, x: key.x });
