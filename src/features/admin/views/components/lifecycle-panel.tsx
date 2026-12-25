@@ -66,11 +66,16 @@ function stepsOf(status: AdminStatus, can: ElectionCan): Step[] {
       },
     });
   }
-  if (can.cancel && state === 'CLOSED') {
+  // 아직 할 수 없는 때에도 보여 주고, 언제 할 수 있는지 알려 준다
+  if (can.cancel && (state === 'FROZEN' || state === 'OPEN' || state === 'CLOSED')) {
     steps.push({
       kind: 'CLOSE_UNOPENED',
       title: '미개표 종결',
       description: '표를 끝내 열지 않고 선거를 마쳐요. 개표 기준에 못 미쳤을 때 써요.',
+      blocked:
+        state === 'CLOSED'
+          ? undefined
+          : '투표가 끝난 뒤, 개표하기 전에 할 수 있어요. 그 전에 그만두려면 선거 취소를 써 주세요.',
       reasonLabel: '개표하지 않고 끝내는 이유',
       confirm: {
         title: '개표하지 않고 끝낼까요?',
@@ -93,11 +98,15 @@ function stepsOf(status: AdminStatus, can: ElectionCan): Step[] {
       },
     });
   }
-  if (can.cancel && (state === 'TALLIED' || state === 'PUBLISHED')) {
+  if (can.cancel && ['FROZEN', 'OPEN', 'CLOSED', 'TALLIED', 'PUBLISHED'].includes(state)) {
     steps.push({
       kind: 'INVALIDATE',
       title: '무효 처리',
       description: '개표한 결과를 내리고 선거를 무효로 해요.',
+      blocked:
+        state === 'TALLIED' || state === 'PUBLISHED'
+          ? undefined
+          : '개표한 뒤에 할 수 있어요. 개표 전에는 선거 취소나 미개표 종결을 써 주세요.',
       reasonLabel: '무효로 하는 이유',
       confirm: {
         title: '이 선거를 무효로 할까요?',
