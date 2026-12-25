@@ -4,12 +4,18 @@ import { Link } from '@tanstack/react-router';
 
 import { BackLink, PageTitle, VoterShell } from '@/common/components';
 
+import openSource from '../content/open-source.md?raw';
 import privacy from '../content/privacy.md?raw';
 import terms from '../content/terms.md?raw';
 
 const docs = {
   terms: { title: '이용약관', body: terms, other: { to: '/privacy', label: '개인정보처리방침' } },
   privacy: { title: '개인정보처리방침', body: privacy, other: { to: '/terms', label: '이용약관' } },
+  'open-source': {
+    title: '오픈소스',
+    body: openSource,
+    other: { to: '/privacy', label: '개인정보처리방침' },
+  },
 } as const;
 
 type Block =
@@ -56,15 +62,22 @@ export function parse(source: string): Block[] {
 }
 
 function inline(text: string): ReactNode {
-  return text.split(/\*\*(.+?)\*\*/g).map((part, i) =>
-    i % 2 ? (
-      <strong key={i} className="text-ink font-semibold">
-        {part}
-      </strong>
-    ) : (
-      <Fragment key={i}>{part}</Fragment>
-    ),
-  );
+  return text.split(/(\*\*.+?\*\*|\[[^\]]+\]\([^)]+\))/g).map((part, i) => {
+    const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
+    if (link)
+      return (
+        <a key={i} href={link[2]} target="_blank" rel="noreferrer" className="text-accent">
+          {link[1]}
+        </a>
+      );
+    if (part.startsWith('**'))
+      return (
+        <strong key={i} className="text-ink font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    return <Fragment key={i}>{part}</Fragment>;
+  });
 }
 
 function BlockView({ block }: { block: Block }) {

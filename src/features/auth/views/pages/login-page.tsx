@@ -97,6 +97,12 @@ export function LoginPage({ next }: LoginPage.Props) {
           </Link>
           에 동의하게 돼요.
         </p>
+        <Link
+          to="/open-source"
+          className="text-accent -mt-1 text-center text-[13px] leading-[18px] font-semibold no-underline"
+        >
+          지표가 어떻게 동작하는지 보기
+        </Link>
       </BottomCta>
     </VoterShell>
   );

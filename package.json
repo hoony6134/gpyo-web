@@ -26,7 +26,7 @@
     "react-dom": "^19.2.0",
     "tailwind-merge": "^3.5.0",
     "tailwindcss": "^4.1.18",
-    "gpyo-crypto": "file:../gpyo-crypto",
+    "gpyo-crypto": "github:hoony6134/gpyo-crypto#fed91aafa81ee6fb2efa4dcfd345a423075702cf",
     "pretendard": "^1.3.9"
   },
   "devDependencies": {

@@ -11,7 +11,7 @@
         "@tanstack/router-plugin": "^1.132.0",
         "clsx": "^2.1.1",
         "dayjs": "^1.11.20",
-        "gpyo-crypto": "file:../gpyo-crypto",
+        "gpyo-crypto": "github:hoony6134/gpyo-crypto#fed91aafa81ee6fb2efa4dcfd345a423075702cf",
         "pretendard": "^1.3.9",
         "react": "^19.2.0",
         "react-dom": "^19.2.0",
@@ -904,7 +904,7 @@
 
     "gopd": ["gopd@1.2.0", "", {}, "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg=="],
 
-    "gpyo-crypto": ["gpyo-crypto@file:../gpyo-crypto", { "dependencies": { "@noble/curves": "^2.0.0", "@noble/hashes": "^2.0.0" }, "devDependencies": { "@types/node": "^22.0.0", "tsx": "^4.19.0", "typescript": "^5.7.0" }, "hasInstallScript": true }],
+    "gpyo-crypto": ["gpyo-crypto@github:hoony6134/gpyo-crypto#fed91aa", { "dependencies": { "@noble/curves": "^2.0.0", "@noble/hashes": "^2.0.0" } }, "hoony6134-gpyo-crypto-fed91aa", "sha512-mCI3/rT8Y7yguRWQvmJ3csOy2//ax2+i7Ig0ulotL+OEcBJhZq0ktoR/y36N8vmZKEXtknwNkopNCX5oc+r9ow=="],
 
     "graceful-fs": ["graceful-fs@4.2.12", "", {}, "sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw=="],
 
@@ -1317,8 +1317,6 @@
     "ts-declaration-location": ["ts-declaration-location@1.0.7", "", { "dependencies": { "picomatch": "^4.0.2" }, "peerDependencies": { "typescript": ">=4.0.0" } }, "sha512-EDyGAwH1gO0Ausm9gV6T2nUvBgXT5kGoCMJPllOaooZ+4VvJiKBdZE7wK18N1deEowhcUptS+5GXZK8U/fvpwA=="],
 
     "tsconfck": ["tsconfck@3.1.6", "", { "peerDependencies": { "typescript": "^5.0.0" }, "optionalPeers": ["typescript"], "bin": { "tsconfck": "bin/tsconfck.js" } }, "sha512-ks6Vjr/jEw0P1gmOVwutM3B7fWxoWBL2KRDb1JfqGVawBmO5UsvmWOQFGHBPl5yxYz4eERr19E6L7NMv+Fej4w=="],
-
-    "tsx": ["tsx@4.23.16", "", { "dependencies": { "esbuild": "~0.28.0" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "bin": { "tsx": "dist/cli.mjs" } }, "sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA=="],
 
     "type-check": ["type-check@0.4.0", "", { "dependencies": { "prelude-ls": "^1.2.1" } }, "sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew=="],
 

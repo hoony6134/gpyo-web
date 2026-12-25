@@ -68,11 +68,7 @@ node scripts/render-check.cjs   # 빌드를 띄워 Chromium으로 주요 화면�
 
 `vercel.json`에 SPA 폴백과 보안 헤더가 들어 있습니다.
 
-지금 `gpyo-crypto`는 `file:../gpyo-crypto` 의존성입니다. Vercel은 이 저장소만 받아 가므로 그대로는 빌드되지 않습니다. 배포 전에 git 또는 npm 의존성으로 바꿔야 합니다.
-
-```jsonc
-"gpyo-crypto": "github:<owner>/gpyo-crypto#<tag>"
-```
+`gpyo-crypto`는 깃 주소(커밋 고정)로 받습니다. `main`에 푸시하면 Vercel이 배포합니다.
 
 ## 구조
 
