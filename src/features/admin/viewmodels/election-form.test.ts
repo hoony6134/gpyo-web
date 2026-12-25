@@ -314,7 +314,7 @@ describe('기명투표, 당선 기준, 연장, 다자 승인', () => {
     expect(base.ballotType).toBe('SECRET');
     expect(base.contests[0].winRule).toEqual({ kind: 'PLURALITY' });
     expect(base.rules.extension).toEqual({ enabled: false, max: 0 });
-    expect(base.rules.voterList).toEqual({ enabled: true });
+    expect(base.rules.voterList).toEqual({ enabled: true, whileOpen: true });
     for (const g of APPROVAL_GROUPS)
       for (const kind of g.kinds) expect(otherApproversOf(base.approvalRules, kind)).toBe(0);
 
@@ -328,11 +328,12 @@ describe('기명투표, 당선 기준, 연장, 다자 승인', () => {
       extensionEnabled: true,
       extensionMax: 3,
       voterListEnabled: false,
+      voterListWhileOpen: false,
     });
     expect(open.ballotType).toBe('OPEN');
     expect(open.contests[0].winRule).toEqual({ kind: 'TWO_THIRDS_VALID', subject: 'CANDIDATE' });
     expect(open.rules.extension).toEqual({ enabled: true, max: 3 });
-    expect(open.rules.voterList).toEqual({ enabled: false });
+    expect(open.rules.voterList).toEqual({ enabled: false, whileOpen: false });
   });
 
   it('다른 승인자 수는 발의자를 한 명으로 세는 방식으로 보내서 0명부터 4명까지 고를 수 있다', () => {
@@ -343,6 +344,8 @@ describe('기명투표, 당선 기준, 연장, 다자 승인', () => {
     expect(rules.EARLY_CLOSE).toBe(5);
     expect(rules.CANCEL).toBe(5);
     expect(rules.MANUAL_APPROVAL).toBe(1);
+    expect(rules.FREEZE).toBe(1);
+    expect(rules.FORCE_TALLY).toBe(1);
     // 상한(4명)을 넘는 값은 깎는다
     expect(rules.EXPORT_VOTER_LIST).toBe(5);
     expect(otherApproversOf(rules, 'EXTEND')).toBe(1);
@@ -352,6 +355,12 @@ describe('기명투표, 당선 기준, 연장, 다자 승인', () => {
     expect(otherApproversOf({ EXTEND: 2 }, 'EXTEND')).toBe(2);
     expect(otherApproversOf({ EXTEND: 1 }, 'EXTEND')).toBe(0);
     expect(otherApproversOf(undefined, 'EXTEND')).toBe(0);
+    // 강제 개표가 생기기 전에 확정한 선거는 미개표 종결의 수를 따르고, 확정에는 그런 규칙이 없다
+    expect(otherApproversOf({ CLOSE_UNOPENED: 3, countProposer: true }, 'FORCE_TALLY')).toBe(2);
+    expect(
+      otherApproversOf({ CLOSE_UNOPENED: 3, FORCE_TALLY: 1, countProposer: true }, 'FORCE_TALLY'),
+    ).toBe(0);
+    expect(otherApproversOf({ CLOSE_UNOPENED: 3 }, 'FREEZE')).toBe(0);
   });
 
   it('연장은 개표 기준이 있어야 하고, 횟수와 승인자 수는 범위 안이어야 한다', () => {
@@ -383,7 +392,8 @@ describe('기명투표, 당선 기준, 연장, 다자 승인', () => {
       extensionEnabled: true,
       extensionMax: 2,
       voterListEnabled: false,
-      approvals: { ...defaultElectionForm().approvals, extend: 2, roster: 1 },
+      voterListWhileOpen: false,
+      approvals: { ...defaultElectionForm().approvals, extend: 2, roster: 1, freeze: 1, force: 3 },
       revote: true,
       turnoutVisibility: 'PUBLIC' as const,
       turnoutRefreshMin: 60,
@@ -580,6 +590,8 @@ describe('명부 없는 선거', () => {
     const openGroups = approvalGroupsFor('OPEN');
     expect(roster.map((g) => g.key)).toEqual(APPROVAL_GROUPS.map((g) => g.key));
     expect(openGroups.map((g) => g.key)).not.toContain('manual');
+    // 강제 개표는 개표 기준을 둔 선거에만 있다
+    expect(approvalGroupsFor('ROSTER', false).map((g) => g.key)).not.toContain('force');
     expect(openGroups.find((g) => g.key === 'roster')?.label).toBe(
       '참여자를 무효로 처리하거나 되돌리기',
     );

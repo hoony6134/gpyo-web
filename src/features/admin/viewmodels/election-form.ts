@@ -41,6 +41,15 @@ export type MaterialDraft = { kind: MaterialKind; title: string; url: string };
  * 다자 승인을 거는 행위 묶음. 화면에서는 한 줄이 한 묶음이고, 서버에는 행위마다 같은 수를 보낸다.
  */
 export const APPROVAL_GROUPS = [
+  {
+    key: 'freeze',
+    label: '설정과 명부 확정',
+    openLabel: '설정 확정',
+    /** 확정 전에는 초안을 고칠 수 있는 사람이 이 수도 바꿀 수 있다. 막지 못하는 것을 숨기지 않는다 */
+    description:
+      '확정하기 전에는 초안을 고칠 수 있는 사람이 이 수도 바꿀 수 있어요. 바꾸면 감사 기록에 남아요.',
+    kinds: ['FREEZE'],
+  },
   { key: 'manual', label: '이의신청을 승인해 명부에 넣기', kinds: ['MANUAL_APPROVAL'] },
   {
     key: 'roster',
@@ -51,6 +60,7 @@ export const APPROVAL_GROUPS = [
   },
   { key: 'extend', label: '투표 기간 연장', kinds: ['EXTEND'] },
   { key: 'close', label: '조기 종료와 취소', kinds: ['EARLY_CLOSE', 'CANCEL'] },
+  { key: 'force', label: '개표 기준에 못 미쳤을 때 강제로 개표하기', kinds: ['FORCE_TALLY'] },
   { key: 'void', label: '미개표 종결과 무효 처리', kinds: ['CLOSE_UNOPENED', 'INVALIDATE'] },
   {
     key: 'voters',
@@ -62,6 +72,7 @@ export const APPROVAL_GROUPS = [
   key: string;
   label: string;
   openLabel?: string;
+  description?: string;
   kinds: readonly ApprovalKind[];
 }[];
 export type ApprovalGroupKey = (typeof APPROVAL_GROUPS)[number]['key'];
@@ -69,14 +80,16 @@ export type ApprovalGroupKey = (typeof APPROVAL_GROUPS)[number]['key'];
 /** 명부 없는 선거에 해당하지 않는 승인 묶음: 넣어 줄 명부가 없다 */
 const ROSTER_ONLY_GROUPS: readonly ApprovalGroupKey[] = ['manual'];
 
-/** 이 선거 방식에서 화면에 보여 줄 승인 묶음과 그 이름 */
-export const approvalGroupsFor = (mode: ElectorateMode) =>
-  APPROVAL_GROUPS.filter((g) => mode !== 'OPEN' || !ROSTER_ONLY_GROUPS.includes(g.key)).map(
-    (g) => ({
-      key: g.key,
-      label: mode === 'OPEN' && 'openLabel' in g ? g.openLabel : g.label,
-    }),
-  );
+/** 이 선거 방식에서 화면에 보여 줄 승인 묶음과 그 이름. 강제 개표는 개표 기준을 둔 선거에만 있다 */
+export const approvalGroupsFor = (mode: ElectorateMode, quorum = true) =>
+  APPROVAL_GROUPS.filter(
+    (g) =>
+      (mode !== 'OPEN' || !ROSTER_ONLY_GROUPS.includes(g.key)) && (quorum || g.key !== 'force'),
+  ).map((g) => ({
+    key: g.key,
+    label: mode === 'OPEN' && 'openLabel' in g ? g.openLabel : g.label,
+    description: 'description' in g ? g.description : undefined,
+  }));
 
 export const ELECTORATE_TOTAL_MAX = 10_000_000;
 export const ELECTORATE_NOTE_MAX = 200;
@@ -88,10 +101,10 @@ export const MAX_OTHER_APPROVERS = MAX_APPROVERS - 1;
 
 /**
  * 발의한 사람 말고 더 필요한 승인 수. 서버(gpyo-api 의 approvalsBeyondProposer)와 같은 계산이다.
- * 설정에 없으면 0 = 혼자 처리.
+ * 설정에 없으면 0 = 혼자 처리. 강제 개표가 생기기 전에 확정한 선거는 미개표 종결의 수를 따른다.
  */
 export function otherApproversOf(rules: ApprovalRules | undefined, kind: ApprovalKind): number {
-  const n = rules?.[kind];
+  const n = rules?.[kind] ?? (kind === 'FORCE_TALLY' ? rules?.CLOSE_UNOPENED : undefined);
   if (typeof n !== 'number' || !Number.isInteger(n) || n <= 1) return 0;
   const capped = Math.min(n, MAX_APPROVERS);
   return rules?.countProposer === true ? capped - 1 : capped;
@@ -177,6 +190,8 @@ export type ElectionForm = {
   extensionHours: number;
   /** 투표자 명단(누가 투표했는지) 추출을 허용할지 */
   voterListEnabled: boolean;
+  /** 투표 중에도 참여 현황(명부 없는 선거는 참여자)을 볼 수 있는지. 끄면 투표가 끝난 뒤에만 */
+  voterListWhileOpen: boolean;
   /** 발의한 사람 말고 더 필요한 승인자 수 (0 = 혼자 처리) */
   approvals: Record<ApprovalGroupKey, number>;
   errorLimitEnabled: boolean;
@@ -276,7 +291,17 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     extensionLimitEnabled: false,
     extensionHours: 24,
     voterListEnabled: true,
-    approvals: { manual: 0, roster: 0, extend: 0, close: 0, void: 0, voters: 0 },
+    voterListWhileOpen: true,
+    approvals: {
+      freeze: 0,
+      manual: 0,
+      roster: 0,
+      extend: 0,
+      close: 0,
+      force: 0,
+      void: 0,
+      voters: 0,
+    },
     errorLimitEnabled: true,
     errorLimitPct: 10,
     revote: false,
@@ -528,7 +553,7 @@ export function toCreateInput(
             ...(form.extensionLimitEnabled ? { maxMinutes: form.extensionHours * 60 } : {}),
           }
         : { enabled: false, max: 0 },
-      voterList: { enabled: form.voterListEnabled },
+      voterList: { enabled: form.voterListEnabled, whileOpen: form.voterListWhileOpen },
       errorLimitPct: form.errorLimitEnabled ? form.errorLimitPct : null,
       revote: form.revote,
       abstain: form.abstain,
@@ -639,6 +664,7 @@ export function formFromStatus(status: AdminStatus): ElectionForm {
     extensionLimitEnabled: hours !== null,
     extensionHours: hours ?? base.extensionHours,
     voterListEnabled: rules.voterList?.enabled !== false,
+    voterListWhileOpen: rules.voterList?.whileOpen !== false,
     approvals,
     errorLimitEnabled: rules.errorLimitPct != null,
     errorLimitPct: rules.errorLimitPct ?? base.errorLimitPct,

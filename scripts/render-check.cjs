@@ -26,6 +26,7 @@ const {
   houseScenario,
   houseServers,
 } = require('./render-check-house.cjs');
+const { lifecycleScenario } = require('./render-check-lifecycle.cjs');
 const { personalApi, personalScenario } = require('./render-check-personal.cjs');
 const { rosterBackend, rosterScenario } = require('./render-check-roster.cjs');
 const { visibilityGate, visibilityScenario } = require('./render-check-visibility.cjs');
@@ -146,6 +147,8 @@ async function fakeBackends() {
       endedReason: null,
       // 개표 기준 충족을 확인한 시각. 없으면 투표함이 부분 복호화를 받지 않는다
       tallyReleasedAt: null,
+      // 개표 기준 미달인데 강제로 개표하기로 한 시각과 이유
+      forcedTally: null,
       // 선거인 명부 스냅숏이 있는지. 초안은 확정할 때 만든다
       snapshot: status !== 'DRAFT',
       electorateEmpty: false,
@@ -1551,6 +1554,7 @@ async function fakeBackends() {
       ballots,
       boardHeadHash: open ? null : e.board.entries[ballots - 1].chainHash,
       publishedAt: e.status === 'PUBLISHED' ? (e.publishedAt ?? iso(-970)) : null,
+      forcedTally: e.forcedTally,
       extensions: e.extensions,
       endedAt: e.endedAt,
       endedReason: e.endedReason,
@@ -1586,8 +1590,12 @@ async function fakeBackends() {
 
   // 다자 승인: 행위별 승인자 수에서 발의자 말고 더 필요한 수 (gpyo-api 의 approvalsBeyondProposer)
   const needOf = (e, kind) => {
-    if (e.status === 'DRAFT') return 0;
-    const n = e.approvalRules[kind] ?? 1;
+    // 초안에서 승인이 필요한 일은 확정뿐이다
+    if (e.status === 'DRAFT' && kind !== 'FREEZE') return 0;
+    const n =
+      e.approvalRules[kind] ??
+      (kind === 'FORCE_TALLY' ? e.approvalRules.CLOSE_UNOPENED : undefined) ??
+      1;
     return e.approvalRules.countProposer ? Math.max(0, n - 1) : n === 1 ? 0 : n;
   };
   const actions = [];
@@ -1671,12 +1679,20 @@ async function fakeBackends() {
       Object.assign(e, { closesAt: a.closesAt, status: 'OPEN' });
     }
     if (kind === 'EARLY_CLOSE') Object.assign(e, { status: 'CLOSED', closesAt: NOW.toISOString() });
+    if (kind === 'FREEZE') Object.assign(e, { status: 'FROZEN', snapshot: true });
+    if (kind === 'FORCE_TALLY')
+      Object.assign(e, {
+        forcedTally: { decidedAt: NOW.toISOString(), reason: a.reason },
+        tallyReleasedAt: NOW.toISOString(),
+      });
     if (kind === 'CANCEL') end('CANCELLED');
     if (kind === 'CLOSE_UNOPENED') end('CLOSED_UNOPENED');
     if (kind === 'INVALIDATE') end('INVALIDATED');
     if (kind === 'EXPORT_VOTER_LIST') e.participationAccess = iso(24);
     if (kind === 'ROSTER_CHANGE_AFTER_FREEZE') changeElectorate(e, a.change);
     const audited = {
+      FREEZE: 'election.freeze',
+      FORCE_TALLY: 'election.tally.force',
       EXTEND: 'election.extend',
       EARLY_CLOSE: 'election.close',
       CANCEL: 'election.cancel',
@@ -1713,6 +1729,8 @@ async function fakeBackends() {
     return [201, { id: e.id, status: e.status, action: actionDto(action) }];
   };
   const actionPaths = {
+    freeze: 'FREEZE',
+    'tally/force': 'FORCE_TALLY',
     close: 'EARLY_CLOSE',
     extend: 'EXTEND',
     cancel: 'CANCEL',
@@ -1821,6 +1839,20 @@ async function fakeBackends() {
       const kind = actionPaths[sub];
       if (kind === 'EXTEND' && quorumMetOf(e) !== false)
         return [409, { code: 'QUORUM_MET', message: '개표 기준을 넘어서 연장할 수 없습니다.' }];
+      if (kind === 'FREEZE' && e.status !== 'DRAFT')
+        return [409, { code: 'ELECTION_FROZEN', message: '이미 확정한 선거입니다.' }];
+      if (kind === 'FORCE_TALLY') {
+        if (!body.reason) return [400, { code: 'BAD_REQUEST', message: '이유를 적어 주세요.' }];
+        if (e.status !== 'CLOSED')
+          return [
+            409,
+            { code: 'ELECTION_NOT_CLOSED', message: '마감한 선거만 개표할 수 있습니다.' },
+          ];
+        if (e.forcedTally)
+          return [409, { code: 'TALLY_FORCED', message: '이미 강제로 개표하기로 한 선거입니다.' }];
+        if (quorumMetOf(e) !== false)
+          return [409, { code: 'QUORUM_MET', message: '개표 기준을 넘은 선거입니다.' }];
+      }
       return run(e, kind, body);
     }
     if (sub === 'electorate/exclude' && post) {
@@ -1888,6 +1920,14 @@ async function fakeBackends() {
     }
     if ((sub === 'participation' && get) || (sub === 'participation/export' && post)) {
       if (!has('electorate.participation')) return forbidden;
+      if (e.status === 'OPEN' && e.rules.voterList?.whileOpen === false)
+        return [
+          409,
+          {
+            code: 'VOTER_LIST_AFTER_CLOSE',
+            message: '투표가 끝난 뒤에만 참여 현황을 볼 수 있는 선거입니다.',
+          },
+        ];
       if (needOf(e, 'EXPORT_VOTER_LIST') > 0 && !e.participationAccess)
         return [
           403,
@@ -2134,7 +2174,12 @@ async function fakeBackends() {
       return [201, { id: e.id, status: e.status }];
     }
     if (sub === 'result' && get) {
-      const tail = { extensions: e.extensions, endedAt: e.endedAt, endedReason: e.endedReason };
+      const tail = {
+        extensions: e.extensions,
+        endedAt: e.endedAt,
+        endedReason: e.endedReason,
+        forcedTally: e.forcedTally,
+      };
       const none = { counts: null, boardHeadHash: null, ballots: null, publishedAt: null };
       const head = { status: e.status, ballotType: e.ballotType };
       if (e.status === 'CLOSED_UNOPENED')
@@ -2502,6 +2547,7 @@ async function fakeBackends() {
             extensions: e.extensions,
             endedAt: e.endedAt,
             endedReason: e.endedReason,
+            forcedTally: e.forcedTally,
             keyMode: keyModeOf(e),
             publicKey: thresholdOf(e) ? thresholdKey(e) : null,
             closing: e.ballotType === 'OPEN' ? null : closingOf(e),
@@ -2582,6 +2628,7 @@ async function fakeBackends() {
             endedAt: e.endedAt,
             endedReason: e.endedReason,
             tallyReleasedAt: e.tallyReleasedAt,
+            forcedTally: e.forcedTally,
             excluded: draft ? null : (e.roster?.filter((x) => x.excluded).length ?? 0),
             quorumPct: quorumOf(e),
             quorumMet: draft ? null : quorumMetOf(e),
@@ -2808,6 +2855,22 @@ async function fakeBackends() {
     cl7,
     vault,
     make,
+    iso,
+    castAs,
+    decryptAll,
+    reviewItem,
+    /** 다른 관리자가 승인해서 요청이 실행된 것으로 친다 */
+    approveAs(a, userId) {
+      a.approvals.push({
+        approverId: userId,
+        approverName: people[userId].name,
+        approve: true,
+        note: '',
+        at: NOW.toISOString(),
+      });
+      execute(elections.get(a.electionId), a.kind, a);
+      Object.assign(a, { status: 'EXECUTED', executedAt: NOW.toISOString() });
+    },
     /** 개표 위원 화면의 점검을 처음 상태로 되돌린다 */
     resetTrustee() {
       Object.assign(vault, { passkey: null, phrase: null, rows: [], puts: [], bodies: [] });
@@ -4795,6 +4858,24 @@ async function fakeBackends() {
     ['1280', 1280, 1040],
   ]) {
     await visibilityScenario({
+      open,
+      go,
+      shot,
+      problems,
+      backends,
+      label,
+      width,
+      height,
+      web: WEB,
+    });
+  }
+
+  // ── 확정 승인, 강제 개표, 참여 현황의 때, 투표 주소, 닫힌 이의신청 (390, 1280) ──
+  for (const [label, width, height] of [
+    ['390', 390, 844],
+    ['1280', 1280, 1040],
+  ]) {
+    await lifecycleScenario({
       open,
       go,
       shot,

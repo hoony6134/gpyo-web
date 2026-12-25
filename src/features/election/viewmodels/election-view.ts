@@ -1,4 +1,4 @@
-import { formatNumber, safeMaterials } from '@/common/utils';
+import { formatNumber, formatPct, safeMaterials } from '@/common/utils';
 import {
   type BallotType,
   type Decision,
@@ -184,6 +184,16 @@ export function endedNotice(status: ElectionStatus): { title: string; lead: stri
       lead: '개표한 결과를 무효로 했어요. 득표는 공개하지 않아요.',
     };
   return null;
+}
+
+/** 개표 기준에 못 미쳤는데도 표를 열기로 한 선거를 알리는 문장. 이유는 따로 붙인다 */
+export function forcedTallyLine(status: ElectionStatus | string, quorumPct: number | null): string {
+  const short = `투표율이 개표 기준${quorumPct === null ? '' : ` ${formatPct(quorumPct)}`}에 못 미쳤지만`;
+  if (status === 'TALLIED' || status === 'PUBLISHED' || status === 'CONFIRMED')
+    return `${short} 선거 관리자가 강제로 개표한 결과예요.`;
+  if (endedNotice(status as ElectionStatus))
+    return `${short} 선거 관리자가 강제로 개표하기로 했던 선거예요.`;
+  return `${short} 선거 관리자가 강제로 개표하기로 했어요.`;
 }
 
 /** 기준까지 몇 명 남았는지. 인원수가 없으면(소규모 선거) null */

@@ -62,7 +62,7 @@ export type ElectionCan = {
   freeze: boolean;
   earlyClose: boolean;
   extend: boolean;
-  /** 취소, 미개표 종결, 무효 처리 */
+  /** 취소, 미개표 종결, 강제 개표, 무효 처리 */
   cancel: boolean;
   /** 이의신청 심사와 확정 뒤 선거인 제외 */
   review: boolean;
@@ -103,6 +103,7 @@ export function electionCan(permissions: string[] | undefined): ElectionCan {
   return {
     ...can,
     actions:
+      can.freeze ||
       can.earlyClose ||
       can.extend ||
       can.cancel ||
@@ -116,10 +117,12 @@ export function electionCan(permissions: string[] | undefined): ElectionCan {
 // ── 행위 ──
 
 const kindLabels: Record<ActionKind, string> = {
+  FREEZE: '선거 확정',
   EXTEND: '투표 기간 연장',
   EARLY_CLOSE: '조기 종료',
   CANCEL: '선거 취소',
   CLOSE_UNOPENED: '미개표 종결',
+  FORCE_TALLY: '강제 개표',
   INVALIDATE: '무효 처리',
   EXPORT_VOTER_LIST: '참여 현황 열람',
   ROSTER_CHANGE_AFTER_FREEZE: '확정 후 명부 변경',
@@ -131,6 +134,16 @@ export function actionTitle(action: Pick<PendingAction, 'kind' | 'change'>): str
   if (action.change?.op === 'MARK_INVALID') return '참여자 무효 처리';
   if (action.change?.op === 'MARK_VALID') return '참여자 무효 처리 되돌리기';
   return actionKindLabel(action.kind);
+}
+
+/** 승인하는 사람이 결정하기 전에 알아야 할 것. 요청의 내용만으로 충분하면 null */
+export function actionNote(action: Pick<PendingAction, 'kind' | 'status'>): string | null {
+  if (action.status !== 'PENDING') return null;
+  if (action.kind === 'FREEZE')
+    return '확정하면 문항과 규칙을 바꿀 수 없어요. 선거 화면에서 설정을 살펴본 뒤에 정해 주세요. 그사이 초안이 바뀌면 이 요청은 끝나요.';
+  if (action.kind === 'FORCE_TALLY')
+    return '투표율이 개표 기준에 못 미쳤지만 표를 열자는 요청이에요. 실행하면 기준에 못 미쳤다는 사실과 아래 이유가 결과에 함께 나와요.';
+  return null;
 }
 
 /** 명부를 바꾸는 요청이 무엇을 하려는지 한 문장으로. 승인하는 사람이 읽는다. */
@@ -167,7 +180,8 @@ const statusLabels: Record<string, { label: string; tone: 'positive' | 'warning'
   PENDING: { label: '승인 대기', tone: 'warning' },
   EXECUTED: { label: '실행됨', tone: 'positive' },
   REJECTED: { label: '반려됨', tone: 'neutral' },
-  EXPIRED: { label: '기한 지남', tone: 'neutral' },
+  // 기한이 지났거나, 초안이 바뀌거나 선거가 끝나서 실행할 수 없게 된 요청
+  EXPIRED: { label: '실행 안 됨', tone: 'neutral' },
   WITHDRAWN: { label: '거둠', tone: 'neutral' },
 };
 export const actionStatusBadge = (status: string) =>
@@ -183,15 +197,18 @@ export const approversNeeded = (status: Pick<AdminStatus, 'approvalRules'>, kind
  * 설정한 분(maxMinutes) 또는 처음 정한 투표 기간까지다.
  */
 export function extensionWindow(
-  status: Pick<AdminStatus, 'rules' | 'opensAt' | 'closesAt' | 'extensions' | 'quorumMet'> & {
-    status: string;
-  },
+  status: Pick<
+    AdminStatus,
+    'rules' | 'opensAt' | 'closesAt' | 'extensions' | 'quorumMet' | 'forcedTally'
+  > & { status: string },
   now = new Date(),
 ): { allowed: false; why: string } | { allowed: true; min: Date; max: Date; left: number } {
   const rule = status.rules.extension;
   if (rule?.enabled !== true) return { allowed: false, why: '연장을 허용하지 않은 선거예요.' };
   if (status.status !== 'OPEN' && status.status !== 'CLOSED')
     return { allowed: false, why: '투표 중이거나 마감한 뒤 개표 전일 때만 연장할 수 있어요.' };
+  if (status.forcedTally)
+    return { allowed: false, why: '강제로 개표하기로 한 선거라서 연장할 수 없어요.' };
   if (status.rules.quorum?.enabled !== true)
     return { allowed: false, why: '개표 기준이 없는 선거는 연장할 수 없어요.' };
   if (status.quorumMet === true)
@@ -229,7 +246,7 @@ const invalidateElection = (qc: ReturnType<typeof useQueryClient>, id: string) =
   ]);
 
 /**
- * 연장, 조기 종료, 취소, 미개표 종결, 무효 처리, 선거인 제외, 참여 현황 열람 요청.
+ * 확정, 연장, 조기 종료, 취소, 미개표 종결, 강제 개표, 무효 처리, 선거인 제외, 참여 현황 열람 요청.
  * 응답의 action 이 있으면 다른 사람의 승인을 기다리는 중이다.
  */
 export function useLifecycleAction(id: string) {
@@ -240,8 +257,11 @@ export function useLifecycleAction(id: string) {
         'reason' in input && input.reason !== undefined
           ? { ...input, reason: input.reason.trim() }
           : input;
-      if (body.kind !== 'EARLY_CLOSE' && !body.reason) throw new Error('이유를 적어 주세요.');
-      if (body.kind === 'EARLY_CLOSE' && !body.reason) delete body.reason;
+      if (!body.reason) {
+        if (body.kind !== 'EARLY_CLOSE' && body.kind !== 'FREEZE')
+          throw new Error('이유를 적어 주세요.');
+        delete body.reason;
+      }
       return client.run(id, body);
     },
     onSettled: () => invalidateElection(qc, id),
@@ -285,6 +305,12 @@ export function useElectorateChange(id: string) {
 export const titleMatches = (typed: string, title: string) => typed.trim() === title.trim();
 
 // ── 참여 현황 ──
+
+/** 투표가 끝난 뒤에만 참여 현황을 보기로 한 선거이고 아직 투표 중인지. 서버의 VOTER_LIST_AFTER_CLOSE 와 같은 조건이다 */
+export const participationHeld = (e: {
+  status: string;
+  rules?: { voterList?: { whileOpen?: boolean } };
+}) => e.status === 'OPEN' && e.rules?.voterList?.whileOpen === false;
 
 /**
  * 참여 현황에서 쓰는 말. 비밀투표에서 서버가 아는 것은 투표권을 내준 사실뿐이라 "투표했다"고 쓰지 않는다.
