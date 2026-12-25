@@ -1,9 +1,4 @@
-import {
-  type ElectionDetail,
-  type ElectionRules,
-  type ElectionStatus,
-  type Turnout,
-} from '@/features/election/models';
+import { type ElectionDetail, type ElectionStatus, type Turnout } from '@/features/election/models';
 
 export type Phase = 'upcoming' | 'open' | 'counting' | 'published';
 
@@ -48,8 +43,12 @@ export const statusBadge = (status: ElectionStatus): StatusBadge =>
   badges[status] ?? { label: status, tone: 'neutral' };
 
 /** 개표 기준(%) — 꺼져 있으면 null */
-export const quorumPctOf = (rules: ElectionRules | undefined): number | null =>
-  rules?.quorum?.enabled ? rules.quorum.turnoutPct : null;
+export const quorumPctOf = (
+  rules: { quorum?: { enabled?: boolean; turnoutPct?: number } } | undefined,
+): number | null =>
+  rules?.quorum?.enabled && typeof rules.quorum.turnoutPct === 'number'
+    ? rules.quorum.turnoutPct
+    : null;
 
 export const isAbstain = (option: string) => option.trim() === '기권';
 

@@ -125,7 +125,7 @@ export function ResultPage({ id }: ResultPage.Props) {
           {quorum === null ? '—' : `${formatPct(quorum)} 이상`}
         </Stat>
         <Stat label="오차" value={formatPct(errorPct)}>
-          {limit === undefined ? '발급 대비' : `한도 ${formatPct(limit)}`}
+          {limit == null ? '발급 대비' : `한도 ${formatPct(limit)}`}
         </Stat>
       </div>
 

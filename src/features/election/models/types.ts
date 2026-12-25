@@ -1,6 +1,6 @@
 import { type BoardJson, type ElectionJson, type ShareJson } from 'gpyo-crypto';
 
-// gpyo-docs/API.md 를 보고 손으로 쓴 타입. 백엔드가 OpenAPI 문서를 내면 생성 타입으로 바꾼다.
+// gpyo-api 와 gpyo-box 의 응답을 손으로 옮긴 타입 (gpyo-docs/API.md).
 
 export type { BoardJson, ElectionJson, ShareJson };
 
@@ -21,17 +21,22 @@ export type ElectionStatus =
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
 export type ContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
 
-/** 선거 설정에서 켜고 끄는 조건. gpyo-api 의 `Election.rules` JSON. */
+/**
+ * 선거 설정에서 켜고 끄는 조건. gpyo-api 의 `Election.rules` JSON.
+ * 서버가 해석하는 것은 revote, quorum, allowEarlyClose 뿐이고 나머지는 그대로 보관·공개한다.
+ */
 export type ElectionRules = {
-  quorum?: { enabled: boolean; turnoutPct: number };
+  quorum?: { enabled: boolean; turnoutPct: number; strict?: boolean };
+  /** 관리자의 조기 종료 허용 */
+  allowEarlyClose?: boolean;
   onShortfall?: string;
   extension?: { enabled: boolean; max: number };
   earlyCloseOnFullTurnout?: boolean;
-  errorLimitPct?: number;
+  errorLimitPct?: number | null;
   revote?: boolean;
   abstain?: boolean;
   shuffleOptions?: boolean;
-  objectionHours?: number;
+  objectionHours?: number | null;
   showQuorumProgress?: boolean;
 };
 
@@ -44,32 +49,52 @@ export type ElectionSummary = {
   closesAt: string;
   eligible: boolean;
   tokenIssuedAt: string | null;
+  /** 내가 이 선거의 개표 위원인지 */
+  trustee: boolean;
+  /** 내가 이 선거의 진행 현황을 볼 수 있는지 */
+  canManage: boolean;
 };
 
-/** GET /elections/:id */
-export type ElectionDetail = {
-  election: ElectionJson;
+/** GET /elections/:id. 선거인·개표 위원·관리자만 받는다. */
+export type ElectionInfo = {
+  id: string;
+  title: string;
+  /** 확정 전(초안)에는 null */
+  election: ElectionJson | null;
   status: ElectionStatus;
   opensAt: string;
   closesAt: string;
+  /** 투표함의 출처. 경로 접두 /v1 은 붙어 있지 않다. */
   boxUrl: string;
   rules: ElectionRules;
   turnoutVisibility: TurnoutVisibility;
-  me: { eligible: boolean; tokenIssuedAt: string | null };
+  turnoutRefreshMin: number;
+  me: {
+    eligible: boolean;
+    tokenIssuedAt: string | null;
+    /** 내가 개표 위원이면 순번(0부터)과 공개키 제출 여부 */
+    trustee: { index: number; keySubmitted: boolean } | null;
+    permissions: string[];
+  };
   /** 규약에는 아직 없다. 서버가 주면 순위 투표 문항을 구분하는 데 쓴다. */
   contestTypes?: ContestType[];
 };
+
+/** 확정된 선거. 유권자 화면은 이 모양만 다룬다. */
+export type ElectionDetail = ElectionInfo & { election: ElectionJson };
 
 /** GET /elections/:id/turnout. 선거인이 30명 미만이면 electorate, voted 가 빠진다. */
 export type Turnout = {
   electorate?: number;
   voted?: number;
-  pct: number;
+  /** 갱신 주기가 "마감 후에만"이면 마감 전에는 null */
+  pct: number | null;
   quorumPct: number | null;
-  quorumMet: boolean;
+  /** 기준이 없거나 아직 값을 공개하지 않으면 null */
+  quorumMet: boolean | null;
   status: ElectionStatus;
   closesAt: string;
-  updatedAt: string;
+  updatedAt: string | null;
   /** 규약에는 아직 없다. 로그인 없이 보는 전체 공개 페이지에서 제목을 보여 주려면 필요하다. */
   title?: string;
   turnoutRefreshMin?: number;
@@ -83,6 +108,7 @@ export type ElectionResult = {
   issued: number;
   ballots: number;
   boardHeadHash: string;
+  publishedAt?: string | null;
 };
 
 // ── gpyo-box ──
@@ -92,6 +118,8 @@ export type BoxElection = {
   opensAt: string;
   closesAt: string;
   head: { count: number; chainHash: string };
+  /** 부분 복호화를 낸 위원 번호와 필요한 수 */
+  decryptions: { submitted: number[]; required: number };
 };
 export type BallotSubmission = { token: string; signature: string; ballot: string };
 export type BallotAccepted = { receipt: string; revision: number; chainHash: string };

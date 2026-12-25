@@ -1,7 +1,7 @@
 import { type ApiClient } from '@/common/lib';
 
 import {
-  type ElectionDetail,
+  type ElectionInfo,
   type ElectionResult,
   type ElectionSummary,
   type Turnout,
@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
 /** gpyo-api 의 유권자용 호출. 모두 세션 JWT 가 붙는다(투표율만 예외). */
 export const electionApi = (api: ApiClient) => ({
   list: () => api.get<ElectionSummary[]>('/elections'),
-  get: (id: string) => api.get<ElectionDetail>(`/elections/${enc(id)}`),
+  get: (id: string) => api.get<ElectionInfo>(`/elections/${enc(id)}`),
   /** 가려진 값만 보낸다. 서버는 무엇에 서명하는지 알 수 없다. */
   issueToken: (id: string, blinded: string) =>
     api.post<{ blindSig: string }>(`/elections/${enc(id)}/token`, { blinded }),

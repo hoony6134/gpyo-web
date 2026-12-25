@@ -42,7 +42,11 @@ export function DetailPage({ id }: DetailPage.Props) {
   const query = useElection(id);
   const detail = query.data;
   const showProgress =
-    !!detail && detail.turnoutVisibility !== 'NONE' && detail.rules?.showQuorumProgress !== false;
+    !!detail &&
+    // 투표권자 전용이면 선거인이 아닌 사람(관리자, 개표 위원)에게는 403 이 온다. 묻지 않는다.
+    (detail.turnoutVisibility === 'PUBLIC' ||
+      (detail.turnoutVisibility === 'ELECTORATE' && detail.me.eligible)) &&
+    detail.rules?.showQuorumProgress !== false;
   const turnoutQuery = useTurnout(id, { enabled: showProgress });
   const local = useLocalVote(id);
   const issue = useIssueToken(detail);
@@ -81,7 +85,7 @@ export function DetailPage({ id }: DetailPage.Props) {
           <div className="flex items-baseline justify-between">
             <span className="text-[15px] font-semibold">투표율</span>
             <span className="text-[22px] font-bold tracking-[-0.3px]">
-              {formatPct(turnout.pct)}
+              {turnout.pct === null ? '—' : formatPct(turnout.pct)}
               {turnout.electorate !== undefined && turnout.voted !== undefined && (
                 <span className="text-ink-2 ml-1.5 text-sm font-medium">
                   {formatNumber(turnout.voted)} / {formatNumber(turnout.electorate)}명

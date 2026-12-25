@@ -6,6 +6,11 @@ import { type Turnout, votersToQuorum } from '@/features/election/viewmodels';
 export function QuorumMeter({ turnout, size = 'sm', variant = 'compact' }: QuorumMeter.Props) {
   const { pct, quorumPct, quorumMet } = turnout;
   const left = votersToQuorum(turnout);
+  // 갱신 주기가 "마감 후에만"이면 마감 전에는 비율이 없다
+  if (pct === null)
+    return (
+      <span className="text-ink-2 text-[13px] leading-[18px]">투표율은 마감 뒤에 공개돼요.</span>
+    );
   const status =
     quorumPct === null ? null : quorumMet ? '충족' : left !== null ? `${left}명 남음` : '미달';
   return (

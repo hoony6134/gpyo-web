@@ -1,7 +1,11 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 
 import { isHttpError } from '@/common/lib';
-import { type ElectionSummary, type Turnout } from '@/features/election/models';
+import {
+  type ElectionDetail,
+  type ElectionSummary,
+  type Turnout,
+} from '@/features/election/models';
 
 import { elections } from './clients';
 import { phaseOf } from './election-view';
@@ -13,9 +17,24 @@ export function useElections() {
   return useQuery({ queryKey: ['elections'], queryFn: elections.list, retry: noRetryOn4xx });
 }
 
+/** 확정된 선거의 정보. 유권자 화면에서 쓴다. 초안이면 오류로 다룬다. */
 export function useElection(id: string, enabled = true) {
   return useQuery({
     queryKey: ['election', id],
+    queryFn: async (): Promise<ElectionDetail> => {
+      const info = await elections.get(id);
+      if (!info.election) throw new Error('아직 확정되지 않은 선거예요.');
+      return { ...info, election: info.election };
+    },
+    retry: noRetryOn4xx,
+    enabled,
+  });
+}
+
+/** 초안까지 포함한 선거 정보와 내 자격(선거인·개표 위원·권한). 관리·개표 위원 화면에서 쓴다. */
+export function useElectionInfo(id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['election', id, 'info'],
     queryFn: () => elections.get(id),
     retry: noRetryOn4xx,
     enabled,
@@ -53,7 +72,8 @@ export function useTurnout(id: string, opts: { enabled?: boolean; refreshMin?: n
 
 /** 홈 화면: 진행 중인 선거들의 투표율을 한꺼번에 */
 export function useTurnouts(list: ElectionSummary[] | undefined) {
-  const open = (list ?? []).filter((e) => phaseOf(e.status) === 'open');
+  // 선거인이 아니면 홈에 카드가 없고, 투표권자 전용 페이지라면 403 만 돌아온다. 묻지 않는다.
+  const open = (list ?? []).filter((e) => phaseOf(e.status) === 'open' && e.eligible);
   const results = useQueries({ queries: open.map((e) => turnoutQuery(e.id)) });
   const map = new Map<string, Turnout>();
   open.forEach((e, i) => {

@@ -107,7 +107,7 @@ export function TurnoutPage({ id, signedIn }: TurnoutPage.Props) {
         <Pill tone={badge.tone}>{badge.label}</Pill>
         <span className="text-ink-2 text-[13px] leading-[18px]">
           {refresh ? `${refresh} · ` : ''}
-          {formatTime(t.updatedAt)} 기준
+          {t.updatedAt ? `${formatTime(t.updatedAt)} 기준` : '마감 뒤에 공개'}
         </span>
       </div>
       <PageTitle className="mt-2.5">
@@ -128,7 +128,9 @@ export function TurnoutPage({ id, signedIn }: TurnoutPage.Props) {
       <Card className="mt-[18px] flex flex-col gap-3.5">
         <div className="flex items-baseline justify-between">
           <span className="text-[15px] font-semibold">전체</span>
-          <span className="text-[28px] font-bold tracking-[-0.5px]">{formatPct(t.pct)}</span>
+          <span className="text-[28px] font-bold tracking-[-0.5px]">
+            {t.pct === null ? '—' : formatPct(t.pct)}
+          </span>
         </div>
         {t.electorate !== undefined && t.voted !== undefined && (
           <span className="text-ink-2 text-[13px] leading-[18px]">
