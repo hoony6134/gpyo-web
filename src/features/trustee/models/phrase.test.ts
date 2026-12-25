@@ -49,7 +49,8 @@ describe('복구 문구', () => {
   });
 
   it('순서가 바뀌거나 낱말이 틀리면 검사값에서 걸린다', async () => {
-    const words = await encodePhrase(newPhraseEntropy());
+    // 무작위 값이면 256번에 한 번은 바꾼 문구도 검사값을 통과하므로, 정해 둔 값으로 본다
+    const words = await encodePhrase(Uint8Array.from({ length: 32 }, (_, i) => (i * 7 + 3) % 256));
     const swapped = [...words];
     const j = swapped.findIndex((w, i) => i > 0 && w !== swapped[0]);
     [swapped[0], swapped[j]] = [swapped[j], swapped[0]];
