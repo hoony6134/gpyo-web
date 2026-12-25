@@ -24,7 +24,8 @@ const originOf = (url: string | undefined) => {
 
 /**
  * 빌드 결과의 index.html 에 CSP 메타 태그를 넣는다.
- * connect-src 는 환경 변수로 받은 두 백엔드와 IdP 토큰 엔드포인트의 출처만 허용한다.
+ * connect-src 는 환경 변수로 받은 두 백엔드와 IdP 토큰 엔드포인트, 하우스 사이트 API 의 출처만 허용한다.
+ * 하우스 사이트 API 는 명단을 가져올 때 한 번 부른다. 기본값은 src/common/lib/env.ts 와 같다.
  * 개발 서버는 Vite 가 인라인 스크립트를 쓰므로 빌드에만 적용한다.
  */
 function csp(env: Record<string, string>): Plugin {
@@ -37,6 +38,7 @@ function csp(env: Record<string, string>): Plugin {
         originOf(env.VITE_API_BASE_URL),
         originOf(env.VITE_BOX_BASE_URL),
         originOf(env.VITE_IDP_TOKEN_URL),
+        originOf(env.VITE_HOUSE_API_URL || 'https://api.gist-house.org'),
       ].filter((v, i, a) => v && a.indexOf(v) === i);
       const policy = [
         "default-src 'none'",
