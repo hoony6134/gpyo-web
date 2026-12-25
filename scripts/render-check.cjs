@@ -3,6 +3,7 @@
 //   node scripts/render-check.cjs [결과 폴더]        (기본: .render-check)
 //   node scripts/render-check.cjs --no-build [폴더]  (이미 만든 dist 를 그대로 쓴다)
 //
+// 응답 모양은 gpyo-api · gpyo-box 가 실제로 돌려주는 것과 같게 맞춘다(gpyo-docs/API.md).
 // 흉내 낸 백엔드는 진짜 발급 키로 은닉 서명을 하고 진짜 검증 함수로 표를 받는다(gpyo-crypto).
 // 찍으면서 함께 확인하는 것:
 //   - 가로로 넘치는 화면이 없는가
@@ -25,7 +26,8 @@ const out = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '.render
 const PORT = 4179;
 const WEB = `http://localhost:${PORT}`;
 const API = 'https://api.gpyo.test/v1';
-const BOX = 'https://box.gpyo.test/v1';
+const BOX_ORIGIN = 'https://box.gpyo.test';
+const BOX = `${BOX_ORIGIN}/v1`;
 const NOW = new Date('2027-01-14T12:48:00+09:00');
 const SESSION = {
   token: 'render-check-session',
@@ -66,7 +68,7 @@ async function fakeBackends() {
   const rules = {
     quorum: { enabled: true, turnoutPct: 33 },
     extension: { enabled: false, max: 0 },
-    earlyCloseOnFullTurnout: true,
+    allowEarlyClose: true,
     errorLimitPct: 10,
     revote: false,
     abstain: true,
@@ -97,6 +99,11 @@ async function fakeBackends() {
       board: { format: 'gpyo-board/v1', election, entries: [], tally: null },
       issued: new Set(),
       eligible: true,
+      canManage: true,
+      // 로그인한 사람(u1)의 위원 순번. 위원이 아니면 null
+      trusteeIndex: null,
+      keys: new Set([0, 1, 2]),
+      decrypted: new Set(),
       turnoutVisibility: 'ELECTORATE',
       electorate: 312,
       votedBase: 0,
@@ -182,8 +189,14 @@ async function fakeBackends() {
     iso(-30),
     iso(-18),
     ['한오룡', '서무등', '기권'],
-    { electorate: 290 },
+    { electorate: 290, trusteeIndex: 2 },
   );
+  // 초안: 위원 공개키를 모으는 중. 확정 전이라 선거 정의(election)가 아직 없다.
+  await make('e-i16', '제16대 I하우스장 선거', 'DRAFT', iso(20), iso(32), ['나목련', '기권'], {
+    trusteeIndex: 1,
+    keys: new Set([0]),
+    electorate: 274,
+  });
   const picks = [...Array(41).fill(0), ...Array(24).fill(1), ...Array(3).fill(2)];
   const c15Receipts = picks.map((p) => castAs(c15, p));
   c15.issued = new Set(picks.map((_, i) => `past-${i}`));
@@ -192,7 +205,6 @@ async function fakeBackends() {
     c15.trustees.map((t, i) => C.trusteeDecrypt(c15.board, i, t.x)),
   );
   c15.decrypted = new Set([0, 1, 2]);
-  c15.outcome = '김하늘 후보가 당선됐어요';
   for (let i = 0; i < 6; i++) castAs(closed, i % 3);
   closed.issued = new Set(['a', 'b', 'c', 'd', 'e', 'f']);
   closed.votedBase = 180;
@@ -207,6 +219,8 @@ async function fakeBackends() {
     closesAt: e.closesAt,
     eligible: e.eligible,
     tokenIssuedAt: e.issued.has(SESSION.token) ? NOW.toISOString() : null,
+    trustee: e.trusteeIndex !== null,
+    canManage: e.canManage,
   });
   const turnout = (e) => {
     const pct = Math.round((voted(e) / e.electorate) * 1000) / 10;
@@ -218,8 +232,6 @@ async function fakeBackends() {
       status: e.status,
       closesAt: e.closesAt,
       updatedAt: iso(0, -8),
-      title: e.title,
-      turnoutRefreshMin: 10,
     };
   };
   const members = [
@@ -234,12 +246,37 @@ async function fakeBackends() {
     name,
     email: `${studentId}@gm.gist.ac.kr`,
     category,
-    source: 'UPLOAD',
   }));
+  const trusteeNames = ['이선관', '박공정', '김지스트'];
+  const trusteeUser = (e, index) => (index === e.trusteeIndex ? 'u1' : `t${index}`);
+  const group = { id: 'g1', orgId: 'org1', name: '2026-2 하우스 거주자', latestVersion: 3 };
+  const versions = [3, 2, 1].map((version) => ({
+    id: `gv${version}`,
+    version,
+    source: 'UPLOAD',
+    fileName: `거주자명단_v${version}.csv`,
+    memberCount: 1271 + version,
+    contentHash: `${version}`.repeat(64),
+    summary: version === 1 ? '+1272, −0' : '+3, −2',
+    createdAt: iso(-24 * (10 - version)),
+  }));
+  const upload = () => ({
+    version: group.latestVersion + 1,
+    versionId: `gv${group.latestVersion + 1}`,
+    memberCount: 1283,
+    summary: '+12, −4',
+    changes: { added: 12, removed: 4, changed: 2 },
+    contentHash: 'c0ffee'.repeat(10) + 'beef',
+    rejected: [
+      { row: 214, reason: 'BAD_STUDENT_ID', message: '학부생 학번 형식이 아닙니다.' },
+      { row: 588, reason: 'DUPLICATE', message: '같은 학번이 앞에 이미 있습니다.' },
+      { row: 901, reason: 'NAME_EMPTY', message: '이름이 비어 있습니다.' },
+    ],
+  });
   const notFound = [404, { code: 'NOT_FOUND', message: '찾을 수 없어요.' }];
   const log = [];
 
-  function api(method, path, headers, body) {
+  function api(method, path, headers, body, query) {
     const auth = headers.authorization === `Bearer ${SESSION.token}`;
     const m = (re) => path.match(re);
     let r;
@@ -259,37 +296,58 @@ async function fakeBackends() {
           user: SESSION.user,
           grants: [
             {
-              role: 'ELECTION_ADMIN',
+              id: 'gr1',
+              userId: SESSION.user.id,
+              role: 'ORG_ADMIN',
+              permission: null,
               resourceType: 'ORGANIZATION',
               resourceId: 'org1',
-              resourceName: '하우스연합회',
+              expiresAt: null,
             },
           ],
         },
       ];
+    if (path === '/orgs' && method === 'GET')
+      return [200, [{ id: 'org1', slug: 'house', name: '하우스연합회' }]];
     if (path === '/elections' && method === 'GET')
       return [200, [...elections.values()].map(summary)];
-    if (path === '/orgs/org1/groups' && method === 'POST')
-      return [200, { id: 'g1', name: body.name }];
-    if (path === '/orgs/org1/elections' && method === 'POST') return [200, { id: 'e-g16' }];
-    if (path === '/groups/g1/versions' && method === 'POST')
-      return [
-        200,
-        {
-          id: 'gv4',
-          version: 4,
-          memberCount: 1283,
-          summary: '+12, −4',
-          contentHash: 'c0ffee'.repeat(10) + 'beef',
-          rejected: [
-            { row: 214, reason: '학번이 학부생 형식(20XX5XXX)이 아니에요: 20231042' },
-            { row: 588, reason: '같은 학번이 두 번 있어요.' },
-            { row: 901, reason: '학번 앞자리가 숫자 셀이라 잘렸을 수 있어요.' },
-          ],
-        },
-      ];
+    if (path === '/orgs/org1/groups' && method === 'GET') return [200, [group]];
+    if (path === '/orgs/org1/elections' && method === 'POST')
+      return [201, { id: 'e-i16', status: 'DRAFT' }];
+    if (path === '/groups/g1/versions' && method === 'GET') return [200, versions];
+    if (path === '/groups/g1/versions' && method === 'POST') {
+      const result = upload();
+      if (query.get('dryRun') !== 'true') {
+        group.latestVersion = result.version;
+        versions.unshift({
+          id: result.versionId,
+          version: result.version,
+          source: 'UPLOAD',
+          fileName: '거주자명단_0112.csv',
+          memberCount: result.memberCount,
+          contentHash: result.contentHash,
+          summary: result.summary,
+          createdAt: NOW.toISOString(),
+        });
+      }
+      return [201, result];
+    }
     if (m(/^\/groups\/g1\/versions\/\d+\/members/))
-      return [200, { members, total: 1283, page: 1, pageSize: 50 }];
+      return [200, { items: members, total: 1283, page: 1, pageSize: 50 }];
+    if ((r = m(/^\/elections\/([^/]+)\/trustees\/me\/key$/)) && method === 'POST') {
+      const e = elections.get(r[1]);
+      if (!e || e.trusteeIndex === null) return notFound;
+      // gpyo-api 와 같은 검증: 이 선거와 위원 번호에 묶인 비밀키 지식 증명
+      const ok = C.scheme(C.ristretto).verifyKey(
+        C.trusteeCtx(e.id, e.trusteeIndex),
+        C.ristretto.dec(unhex(body.h)),
+        { c: BigInt('0x' + body.pok.c), z: BigInt('0x' + body.pok.z) },
+      );
+      if (!ok)
+        return [400, { code: 'INVALID_KEY_PROOF', message: '공개키의 증명이 맞지 않습니다.' }];
+      e.keys.add(e.trusteeIndex);
+      return [200, { index: e.trusteeIndex, keySubmitted: true }];
+    }
     if ((r = m(/^\/elections\/([^/]+)(\/[a-z]+)?$/))) {
       const e = elections.get(r[1]);
       if (!e) return notFound;
@@ -298,14 +356,26 @@ async function fakeBackends() {
         return [
           200,
           {
-            election: e.election,
+            id: e.id,
+            title: e.title,
+            // 확정 전에는 발급 키와 위원 키가 정해지지 않아 선거 정의가 없다
+            election: e.status === 'DRAFT' ? null : e.election,
             status: e.status,
             opensAt: e.opensAt,
             closesAt: e.closesAt,
-            boxUrl: BOX,
+            boxUrl: BOX_ORIGIN,
             rules,
             turnoutVisibility: e.turnoutVisibility,
-            me: { eligible: e.eligible, tokenIssuedAt: summary(e).tokenIssuedAt },
+            turnoutRefreshMin: 10,
+            me: {
+              eligible: e.eligible,
+              tokenIssuedAt: summary(e).tokenIssuedAt,
+              trustee:
+                e.trusteeIndex === null
+                  ? null
+                  : { index: e.trusteeIndex, keySubmitted: e.keys.has(e.trusteeIndex) },
+              permissions: ['election.manage', 'turnout.view_aggregate', 'tally.run'],
+            },
           },
         ];
       if (sub === '/token' && method === 'POST') {
@@ -316,48 +386,112 @@ async function fakeBackends() {
       }
       if (sub === '/result') {
         if (!e.board.tally || e.status !== 'PUBLISHED') return notFound;
+        const counts = e.board.tally.counts;
+        const ballots = e.board.entries.length;
+        const pct = Math.round((ballots / e.electorate) * 1000) / 10;
         return [
           200,
           {
-            counts: e.board.tally.counts,
-            outcome: e.outcome,
+            counts,
+            outcome: {
+              turnoutPct: pct,
+              quorum: { quorumPct: 33, quorumMet: pct >= 33 },
+              contests: counts.map((row, k) => {
+                const sorted = [...row].sort((a, b) => b - a);
+                const leading = row.flatMap((c, i) => (c === sorted[0] ? [i] : []));
+                return {
+                  title: e.election.contests[k].title,
+                  total: row.reduce((a, b) => a + b, 0),
+                  leading,
+                  tie: leading.length > 1,
+                  margin: sorted[0] - (sorted[1] ?? 0),
+                };
+              }),
+            },
             electorate: e.electorate,
             issued: e.issued.size,
-            ballots: e.board.entries.length,
-            boardHeadHash: e.board.entries[e.board.entries.length - 1].chainHash,
+            ballots,
+            boardHeadHash: e.board.entries[ballots - 1].chainHash,
+            publishedAt: iso(-970),
           },
         ];
       }
-      if (sub === '/admin')
+      if (sub === '/admin') {
+        const draft = e.status === 'DRAFT';
+        const ballots = draft ? null : e.votedBase ? voted(e) - 1 : e.board.entries.length;
         return [
           200,
           {
-            issued: voted(e),
-            ballots:
-              e.status === 'OPEN'
-                ? voted(e) - 1
-                : e.votedBase
-                  ? voted(e) - 1
-                  : e.board.entries.length,
-            electorate: e.electorate,
-            trustees: ['이선관', '박공정', '김지스트'].map((name, index) => ({
+            id: e.id,
+            orgId: 'org1',
+            title: e.title,
+            status: e.status,
+            opensAt: e.opensAt,
+            closesAt: e.closesAt,
+            contests: e.election.contests.map((c) => ({
+              title: c.title,
+              type: 'SINGLE',
+              winRule: null,
+              options: c.options.map((label, i) => ({
+                label,
+                number: label === '기권' ? null : i + 1,
+                detail: null,
+              })),
+            })),
+            rules,
+            groupVersionId: 'gv3',
+            categoryFilter: null,
+            turnoutVisibility: e.turnoutVisibility,
+            turnoutRefreshMin: 10,
+            ballotType: 'SECRET',
+            frozenAt: draft ? null : e.opensAt,
+            rosterHash: draft ? null : 'ab'.repeat(32),
+            electorate: draft ? null : e.electorate,
+            issued: draft ? null : voted(e),
+            boxBallots: ballots,
+            ballots,
+            boxStatus: draft ? null : e.status === 'FROZEN' ? 'OPEN' : e.status,
+            trustees: trusteeNames.map((name, index) => ({
               index,
-              userId: index === 2 ? 'u1' : `t${index}`,
+              userId: trusteeUser(e, index),
               name,
-              keySubmitted: true,
-              decryptionSubmitted: !!e.decrypted?.has(index),
+              keySubmitted: e.keys.has(index),
+              decryptionSubmitted: e.decrypted.has(index),
             })),
           },
         ];
+      }
     }
     return notFound;
   }
   function box(method, path, headers, body) {
     const r = path.match(
-      /^\/elections\/([^/]+)\/(ballots|board|receipts|decryptions)(?:\/([0-9a-f]+))?$/,
+      /^\/elections\/([^/]+)(?:\/(ballots|board|receipts|decryptions)(?:\/([0-9a-f]+))?)?$/,
     );
     const e = r && elections.get(r[1]);
-    if (!e) return notFound;
+    // 투표함은 확정할 때 등록된다. 초안은 모른다.
+    if (!e || e.status === 'DRAFT') return notFound;
+    const decryptions = () => ({
+      submitted: [...e.decrypted].sort((a, b) => a - b),
+      required: e.election.trustees.length,
+    });
+    if (!r[2] && method === 'GET') {
+      const last = e.board.entries[e.board.entries.length - 1];
+      return [
+        200,
+        {
+          election: e.election,
+          status: e.status === 'FROZEN' ? 'OPEN' : e.status === 'PUBLISHED' ? 'TALLIED' : e.status,
+          opensAt: e.opensAt,
+          closesAt: e.closesAt,
+          head: {
+            count: e.board.entries.length,
+            chainHash: last ? last.chainHash : C.genesis(e.id),
+          },
+          decryptions: decryptions(),
+        },
+      ];
+    }
     if (r[2] === 'ballots' && method === 'POST') return accept(e, body);
     if (r[2] === 'board') return [200, e.board];
     if (r[2] === 'receipts') {
@@ -365,8 +499,11 @@ async function fakeBackends() {
       return [200, index < 0 ? { found: false } : { found: true, index }];
     }
     if (r[2] === 'decryptions' && method === 'POST') {
-      e.decrypted = (e.decrypted ?? new Set()).add(body.trustee);
-      return [200, { ok: true }];
+      if (e.decrypted.has(body.trustee))
+        return [409, { code: 'ALREADY_SUBMITTED', message: '이미 제출했습니다.' }];
+      e.decrypted.add(body.trustee);
+      const d = decryptions();
+      return [201, { status: e.status, ...d }];
     }
     return notFound;
   }
@@ -393,7 +530,13 @@ async function fakeBackends() {
         } catch {
           body = undefined;
         }
-        log.push({ to: name, method: req.method(), path: url.pathname, headers });
+        log.push({
+          to: name,
+          method: req.method(),
+          path: url.pathname,
+          query: url.searchParams.toString(),
+          headers,
+        });
         let status, payload;
         try {
           [status, payload] = handler(
@@ -401,6 +544,7 @@ async function fakeBackends() {
             url.pathname.replace(/^\/v1/, ''),
             headers,
             body ?? {},
+            url.searchParams,
           );
         } catch (err) {
           [status, payload] = [400, { code: 'BAD_REQUEST', message: String(err.message ?? err) }];
@@ -527,7 +671,9 @@ async function fakeBackends() {
     await page.getByText('만들지 않은 페이지예요').waitFor();
     await shot(page, 'voter-13-turnout-none');
     await go(page, '/elections/e-small/turnout');
-    await page.getByText('동아리 회칙 개정 투표').waitFor();
+    // 투표율 응답에는 선거 이름이 없다. 로그인하지 않으면 이름 없이 보여 준다.
+    await page.getByRole('heading', { name: '투표율' }).waitFor();
+    await page.getByText('37.5%').first().waitFor();
     await shot(page, 'voter-14-turnout-public-small');
     if (await page.getByText('선거인 24명').count())
       problems.push('[turnout] 소규모 선거인데 인원수가 보여요');
@@ -585,7 +731,7 @@ async function fakeBackends() {
     await shot(page, 'voter-11-turnout');
 
     await go(page, '/elections/e-c15/result');
-    await page.getByText('김하늘 후보가 당선됐어요').waitFor();
+    await page.getByText('결과가 공표됐어요').waitFor();
     await shot(page, 'voter-09-result');
     await page.getByRole('button', { name: '결과 직접 검증하기' }).click();
     await page.getByText('다시 집계한 결과가 발표와 같아요').waitFor({ timeout: 120000 });
@@ -614,19 +760,37 @@ async function fakeBackends() {
     await shot(page, 'voter-10-not-eligible');
     backends.elections.get('e-rule').eligible = true;
 
-    // 개표 위원: 비밀키 파일로 부분 복호화
+    // 개표 위원: 홈에서 들어가, 초안에서는 키를 만들어 내고 마감 뒤에는 비밀키 파일로 부분 복호화
+    await go(page, '/');
+    await page.getByRole('heading', { name: '개표 위원' }).waitFor();
+    await shot(page, 'trustee-00-home');
+    await page.getByRole('link', { name: /제16대 I하우스장 선거/ }).click();
+    await page.getByText('2번 위원').waitFor();
+    await page.getByRole('button', { name: '키 만들기' }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: '비밀키 파일 저장' }).click(),
+    ]);
+    if (download.suggestedFilename() !== 'gpyo-trustee-key-e-i16-1.json')
+      problems.push(`[trustee] 비밀키 파일 이름: ${download.suggestedFilename()}`);
+    await shot(page, 'trustee-01-keygen');
+    await page.getByRole('button', { name: '공개키 제출' }).click();
+    await page.getByText('공개키를 냈어요. 비밀키 파일은').waitFor();
+    await shot(page, 'trustee-02-key-submitted');
+    if (!backends.elections.get('e-i16').keys.has(1))
+      problems.push('[trustee] 공개키가 서버에 들어가지 않았어요');
+
     await go(page, '/elections/e-t16/trustee');
     await page.getByText('3번 위원').waitFor();
-    await shot(page, 'trustee-01');
-    await page
-      .getByLabel('비밀키 파일')
-      .setInputFiles({
-        name: 'key.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(backends.trusteeKey(backends.closed, 2))),
-      });
+    await page.getByText('아직 내지 않았어요').waitFor();
+    await shot(page, 'trustee-03-closed');
+    await page.getByLabel('비밀키 파일').setInputFiles({
+      name: 'key.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backends.trusteeKey(backends.closed, 2))),
+    });
     await page.getByText('합계에 대한 내 몫을 냈어요').waitFor({ timeout: 120000 });
-    await shot(page, 'trustee-02-decrypted');
+    await shot(page, 'trustee-04-decrypted');
     await context.close();
   }
 
@@ -645,19 +809,28 @@ async function fakeBackends() {
     await page.getByRole('radio', { name: '투표권자만' }).click();
     await shot(page, `admin-${label}-02-settings`);
     await go(page, '/admin/roster');
-    await page.getByLabel('새 명단 이름').fill('2026-2 하우스 거주자');
-    await page.getByRole('button', { name: '명단 만들기' }).click();
     await page.getByRole('heading', { name: '2026-2 하우스 거주자' }).waitFor();
-    await page
-      .getByLabel('명단 파일')
-      .setInputFiles({
-        name: '거주자명단_0112.csv',
-        mimeType: 'text/csv',
-        buffer: Buffer.from('학번,이름\n20245001,김지스트\n'),
-      });
-    await page.getByRole('button', { name: /로 저장$/ }).click();
+    await page.getByLabel('명단 파일').setInputFiles({
+      name: '거주자명단_0112.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('학번,이름\n20245001,김지스트\n'),
+    });
+    await page.getByRole('button', { name: '미리 보기' }).click();
+    await page.getByText('저장하면 이렇게 돼요').waitFor();
     await page.getByText('214행').waitFor();
-    await shot(page, `admin-${label}-03-roster`);
+    await shot(page, `admin-${label}-03-roster-preview`);
+    await page.getByRole('button', { name: /로 저장$/ }).click();
+    await page.getByText(/로 저장했어요$/).waitFor();
+    await shot(page, `admin-${label}-03b-roster-saved`);
+    const posts = backends.log
+      .filter((c) => c.path === '/v1/groups/g1/versions' && c.method === 'POST')
+      .slice(-2)
+      .map((c) => c.query);
+    if (posts.join('|') !== 'dryRun=true|')
+      problems.push(`[roster] 미리 보기는 dryRun, 저장은 그대로 올려야 해요: ${posts.join('|')}`);
+    await go(page, '/admin/elections/e-i16');
+    await page.getByRole('heading', { name: '위원을 지정하고 확정해 주세요' }).waitFor();
+    await shot(page, `admin-${label}-04a-draft`);
     await go(page, '/admin/elections/e-g16');
     await page.getByText('투표가 진행 중이에요').waitFor();
     await shot(page, `admin-${label}-04-monitor`);
