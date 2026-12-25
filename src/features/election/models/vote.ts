@@ -1,0 +1,139 @@
+import {
+  auditBallot,
+  castVote,
+  issuerKey,
+  newToken,
+  receiptOf,
+  token as blindToken,
+  tokenMessage,
+} from 'gpyo-crypto';
+
+import { HttpError, isHttpError } from '@/common/lib';
+import { bytesToHex, hexToBytes } from '@/common/utils';
+
+import { type BoxClient } from './box-client';
+import { type ElectionApi } from './election-api';
+import { type ElectionJson, type StoredReceipt, type VotingToken } from './types';
+import { type VoteStore } from './vote-store';
+
+// 투표 흐름의 순서와 저장 규칙만 여기에 둔다. 암호 연산은 전부 gpyo-crypto 가 한다.
+
+/** 제출 전의 표. 메모리에만 둔다. `opening` 은 "표 열어 보기"에만 쓰고 제출하지 않는다. */
+export type PreparedBallot = {
+  choices: number[];
+  ballot: string;
+  receipt: string;
+  opening: string[][];
+};
+
+/** "표 열어 보기"의 결과. `record` 는 독립 도구로 다시 확인할 수 있게 내려받는 내용이다. */
+export type BallotAudit = {
+  ok: boolean;
+  /** 열어 본(그래서 버리는) 표의 검증 코드 */
+  receipt: string;
+  record: {
+    format: 'gpyo-audit/v1';
+    election: ElectionJson;
+    ballot: string;
+    choices: number[];
+    opening: string[][];
+  };
+};
+
+/** 이미 투표권을 받았는데 이 기기에 저장된 투표권이 없는 경우 */
+export class TokenUnavailableError extends Error {
+  constructor() {
+    super('이미 투표권을 받았지만 이 기기에 저장된 투표권이 없어요.');
+    this.name = 'TokenUnavailableError';
+  }
+}
+
+/**
+ * 투표권을 받는다.
+ * 1) 32바이트 토큰을 뽑고 2) 가려서(blind) 3) 발급 서비스에 가려진 값만 보내고 4) 가림을 벗긴다(finalize).
+ * 완성된 토큰과 서명만 저장한다. 가림 역원(inv)은 이 함수 안에서만 산다.
+ */
+export async function issueVotingToken(deps: {
+  election: ElectionJson;
+  api: Pick<ElectionApi, 'issueToken'>;
+  store: VoteStore;
+}): Promise<VotingToken> {
+  const { election, api, store } = deps;
+  const saved = store.getToken(election.id);
+  if (saved) return saved;
+
+  const pk = issuerKey(election);
+  const token = newToken();
+  const msg = tokenMessage(election.id, token);
+  const { blinded, inv } = blindToken.blind(pk, msg);
+
+  let blindSig: string;
+  try {
+    ({ blindSig } = await api.issueToken(election.id, bytesToHex(blinded)));
+  } catch (e) {
+    if (isHttpError(e, 409)) throw new TokenUnavailableError();
+    throw e;
+  }
+  // finalize 는 서명이 유효하지 않으면 예외를 던진다(발급 서비스가 엉뚱한 값을 돌려준 경우)
+  const signature = bytesToHex(blindToken.finalize(pk, msg, hexToBytes(blindSig), inv));
+  const issued = { token, signature };
+  store.setToken(election.id, issued);
+  return issued;
+}
+
+/** 문항별 선택으로 표를 만든다. */
+export function prepareBallot(
+  election: ElectionJson,
+  token: VotingToken,
+  choices: number[],
+): PreparedBallot {
+  const { ballot, receipt, opening } = castVote(election, token.token, choices);
+  return { choices: [...choices], ballot, receipt, opening };
+}
+
+/**
+ * 제출 전 감사("표 열어 보기"). 암호화에 쓴 난수를 공개해, 이 표가 정말 고른 대로 만들어졌는지 확인한다.
+ * 열어 본 표는 비밀이 아니므로 제출하면 안 된다. 호출한 쪽은 반드시 `prepareBallot` 으로 새 표를 만든다.
+ */
+export function auditPreparedBallot(election: ElectionJson, prepared: PreparedBallot): BallotAudit {
+  return {
+    ok: auditBallot(election, prepared.ballot, prepared.choices, prepared.opening),
+    receipt: prepared.receipt,
+    record: {
+      format: 'gpyo-audit/v1',
+      election,
+      ballot: prepared.ballot,
+      choices: prepared.choices,
+      opening: prepared.opening,
+    },
+  };
+}
+
+/**
+ * 표를 투표함에 낸다. 보내는 것은 토큰, 서명, 표뿐이다(`opening` 과 선택 내용은 보내지 않는다).
+ * 투표함이 돌려준 검증 코드가 내가 계산한 값과 다르면 받아들이지 않는다.
+ */
+export async function submitBallot(deps: {
+  electionId: string;
+  boxUrl: string;
+  box: Pick<BoxClient, 'submitBallot'>;
+  token: VotingToken;
+  prepared: PreparedBallot;
+  store: VoteStore;
+}): Promise<StoredReceipt> {
+  const { electionId, boxUrl, box, token, prepared, store } = deps;
+  const accepted = await box.submitBallot(boxUrl, electionId, {
+    token: token.token,
+    signature: token.signature,
+    ballot: prepared.ballot,
+  });
+  if (accepted.receipt !== receiptOf(prepared.ballot))
+    throw new HttpError(502, 'RECEIPT_MISMATCH', '투표함이 돌려준 검증 코드가 내 표와 달라요.');
+  const stored: StoredReceipt = {
+    receipt: accepted.receipt,
+    revision: accepted.revision,
+    chainHash: accepted.chainHash,
+  };
+  store.setReceipt(electionId, stored);
+  return stored;
+}
