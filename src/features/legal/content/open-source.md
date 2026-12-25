@@ -9,7 +9,6 @@
 | [gpyo-box](https://github.com/hoony6134/gpyo-box)       | 투표함. 암호화된 표를 받아 공개 게시판에 기록            |
 | [gpyo-crypto](https://github.com/hoony6134/gpyo-crypto) | 암호 코어. 웹, 발급 서버, 투표함이 같은 코드를 씁니다    |
 | [gpyo-verify](https://github.com/hoony6134/gpyo-verify) | 독립 검증기. 파이썬 파일 하나로 개표를 다시 계산합니다   |
-| [gpyo-docs](https://github.com/hoony6134/gpyo-docs)     | 설계 문서, API 명세, 전체 선거 시험                      |
 
 코드는 GNU AGPL-3.0, 문서는 CC BY 4.0으로 공개합니다. 지표를 고쳐서 다른 사람에게 서비스로 제공하면 고친 코드도 같은 조건으로 공개해야 합니다.
 
@@ -48,7 +47,7 @@
 
 ## 기여하기
 
-- **고칠 점이나 제안**: 해당 저장소의 이슈에 남겨 주세요. 어느 저장소인지 모르겠으면 gpyo-docs에 남기시면 됩니다.
+- **고칠 점이나 제안**: 해당 저장소의 이슈에 남겨 주세요. 어느 저장소인지 모르겠으면 gpyo-web에 남기시면 됩니다.
 - **코드 기여**: 저장소를 포크해 가지를 만들고 풀 리퀘스트를 보내 주세요. 올리기 전에 각 저장소 README에 적힌 검사(형 검사, 린트, 시험)를 돌려 주세요.
 - **커밋 메시지**: Conventional Commits 형식의 영어 소문자로 씁니다. 예: fix(vote): reject a ballot with a reused token
 - **암호 코어와 검증기**: 동작을 바꾸는 변경은 시험 벡터와 설계 문서를 함께 고쳐야 받습니다. 두 구현이 같은 결과를 내는지가 시험의 핵심이기 때문입니다.
