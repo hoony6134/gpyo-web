@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { requireSession, useSession } from '@/features/auth';
+import { requireSession } from '@/features/auth';
 import { TrusteePage } from '@/features/trustee';
 
 export const Route = createFileRoute('/elections/$id/trustee')({
@@ -9,6 +9,5 @@ export const Route = createFileRoute('/elections/$id/trustee')({
 });
 
 function TrusteeRoute() {
-  const session = useSession();
-  return <TrusteePage id={Route.useParams().id} userId={session?.user.id ?? ''} />;
+  return <TrusteePage id={Route.useParams().id} />;
 }

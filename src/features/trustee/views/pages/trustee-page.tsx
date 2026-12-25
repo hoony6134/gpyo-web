@@ -13,41 +13,49 @@ import {
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { formatNumber } from '@/common/utils';
-import { useAdminStatus } from '@/features/admin';
-import { phaseOf, statusBadge, useElection } from '@/features/election';
-import { useTrusteeDecrypt, useTrusteeKeygen } from '@/features/trustee/viewmodels';
+import { statusBadge, useElectionInfo } from '@/features/election';
+import {
+  useDecryptionStatus,
+  useTrusteeDecrypt,
+  useTrusteeKeygen,
+} from '@/features/trustee/viewmodels';
 
-export function TrusteePage({ id, userId }: TrusteePage.Props) {
-  const detail = useElection(id).data;
-  const statusQuery = useAdminStatus(id);
-  const me = statusQuery.data?.trustees.find((t) => t.userId === userId);
+/**
+ * 개표 위원 화면. 위원은 관리자가 아니므로 진행 현황(/admin)은 읽지 않는다:
+ * 내 순번과 공개키 제출 여부는 선거 정보의 me.trustee 에서, 부분 복호화 제출 여부는 투표함에서 읽는다.
+ */
+export function TrusteePage({ id }: TrusteePage.Props) {
+  const infoQuery = useElectionInfo(id);
+  const info = infoQuery.data;
+  const me = info?.me.trustee ?? null;
+  const decryptions = useDecryptionStatus(info);
   const keygen = useTrusteeKeygen(id, me?.index);
-  const decrypt = useTrusteeDecrypt(detail?.election, detail?.boxUrl);
+  const decrypt = useTrusteeDecrypt(info);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const status = detail?.status;
+  const status = info?.status;
   const badge = status ? statusBadge(status) : null;
-  const beforeFreeze = status === 'DRAFT' || status === 'ROSTER_REVIEW';
-  const afterClose = !!status && phaseOf(status) === 'counting';
+  const beforeFreeze = status === 'DRAFT';
+  // 투표함은 마감 뒤, 전원이 내기 전까지만 부분 복호화를 받는다
+  const afterClose = status === 'CLOSED';
+  const decrypted = decrypt.isSuccess || (!!me && !!decryptions.data?.submitted.includes(me.index));
 
   return (
     <VoterShell tone="grouped" as="main">
       <BackLink to="/" />
       <div className="mt-1 flex items-center gap-2">
         {badge && <Pill tone={badge.tone}>{badge.label}</Pill>}
-        <span className="text-ink-2 min-w-0 text-[13px] leading-[18px]">
-          {detail?.election.title}
-        </span>
+        <span className="text-ink-2 min-w-0 text-[13px] leading-[18px]">{info?.title}</span>
       </div>
       <PageTitle className="mt-2.5">개표 위원</PageTitle>
       <PageLead>비밀키는 이 기기에서 만들고 파일로만 보관해요. 서버로 보내지 않아요.</PageLead>
 
-      {statusQuery.isError && (
+      {infoQuery.isError && (
         <Notice tone="negative" className="mt-5">
-          {errorMessage(statusQuery.error)}
+          {errorMessage(infoQuery.error)}
         </Notice>
       )}
-      {statusQuery.data && !me && (
+      {info && !me && (
         <Notice tone="warning" className="mt-5">
           이 선거의 개표 위원으로 지정되지 않았어요.
         </Notice>
@@ -65,8 +73,14 @@ export function TrusteePage({ id, userId }: TrusteePage.Props) {
               )}
             </InfoRow>
             <InfoRow label="부분 복호화">
-              {me.decryptionSubmitted ? (
+              {decrypted ? (
                 <span className="text-positive">제출함</span>
+              ) : beforeFreeze ? (
+                '마감 뒤에 내요'
+              ) : decryptions.isError ? (
+                '투표함에서 확인하지 못했어요'
+              ) : decryptions.isPending ? (
+                '확인하는 중이에요'
               ) : (
                 '아직 내지 않았어요'
               )}
@@ -121,9 +135,21 @@ export function TrusteePage({ id, userId }: TrusteePage.Props) {
           {me.keySubmitted && (
             <Card className="mt-3 flex flex-col gap-3.5">
               <span className="text-[17px] leading-6 font-bold">2. 부분 복호화</span>
-              {!afterClose ? (
+              {beforeFreeze ? (
                 <span className="text-ink-2 text-[15px] leading-[22px]">
-                  투표가 마감된 뒤에 할 수 있어요.
+                  공개키를 냈어요. 관리자가 선거를 확정하고 투표가 마감되면 여기서 이어서 해요.
+                </span>
+              ) : decrypted ? (
+                <Notice tone="positive">
+                  {decrypt.isSuccess
+                    ? `표 ${formatNumber(decrypt.data.ballots)}장의 합계에 대한 내 몫을 냈어요.`
+                    : '내 몫을 이미 냈어요. 더 할 일은 없어요.'}
+                </Notice>
+              ) : !afterClose ? (
+                <span className="text-ink-2 text-[15px] leading-[22px]">
+                  {status === 'TALLIED' || status === 'PUBLISHED'
+                    ? '개표가 끝났어요.'
+                    : '투표가 마감된 뒤에 할 수 있어요.'}
                 </span>
               ) : (
                 <>
@@ -145,22 +171,13 @@ export function TrusteePage({ id, userId }: TrusteePage.Props) {
                   />
                   <Button
                     size="md"
-                    disabled={decrypt.isPending || me.decryptionSubmitted}
+                    disabled={decrypt.isPending}
                     onClick={() => fileInput.current?.click()}
                   >
-                    {decrypt.isPending
-                      ? '계산하는 중'
-                      : me.decryptionSubmitted
-                        ? '이미 제출했어요'
-                        : '비밀키 파일 고르고 제출'}
+                    {decrypt.isPending ? '계산하는 중' : '비밀키 파일 고르고 제출'}
                   </Button>
                   {decrypt.isError && (
                     <Notice tone="negative">{errorMessage(decrypt.error)}</Notice>
-                  )}
-                  {decrypt.isSuccess && (
-                    <Notice tone="positive">
-                      표 {formatNumber(decrypt.data.ballots)}장의 합계에 대한 내 몫을 냈어요.
-                    </Notice>
                   )}
                 </>
               )}
@@ -173,5 +190,5 @@ export function TrusteePage({ id, userId }: TrusteePage.Props) {
 }
 
 export namespace TrusteePage {
-  export type Props = { id: string; userId: string };
+  export type Props = { id: string };
 }

@@ -21,8 +21,13 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
   const open = list.filter((e) => phaseOf(e.status) === 'open');
   const todo = open.filter((e) => e.eligible && !localReceiptOf(e.id));
   const done = open.filter((e) => !todo.includes(e));
-  const rest = list.filter((e) => phaseOf(e.status) !== 'open');
-  const ineligible = list.find((e) => !e.eligible && phaseOf(e.status) !== 'published');
+  // 초안은 개표 위원·관리자에게만 목록에 오고, 투표 화면에는 아직 보여 줄 것이 없다
+  const rest = list.filter((e) => phaseOf(e.status) !== 'open' && e.status !== 'DRAFT');
+  const ineligible = list.find(
+    (e) => !e.eligible && e.status !== 'DRAFT' && phaseOf(e.status) !== 'published',
+  );
+  // 개표 위원으로 지정된 선거. 공표 전까지 할 일(공개키 제출, 부분 복호화)이 있다.
+  const asTrustee = list.filter((e) => e.trustee && e.status !== 'PUBLISHED');
 
   return (
     <VoterShell tone="grouped" as="main">
@@ -106,6 +111,36 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
             </Link>
           ))}
         </div>
+      )}
+
+      {asTrustee.length > 0 && (
+        <>
+          <h2 className="text-ink-2 m-0 mt-7 mb-2.5 text-[15px] font-semibold">개표 위원</h2>
+          <Card className="flex flex-col px-5 py-1">
+            {asTrustee.map((e) => (
+              <Link
+                key={e.id}
+                to="/elections/$id/trustee"
+                params={{ id: e.id }}
+                className="border-line text-ink flex items-center justify-between gap-3 border-b py-4 no-underline last:border-b-0"
+              >
+                <div className="flex min-w-0 flex-col gap-[5px]">
+                  <span className="text-base leading-[22px] font-semibold">{e.title}</span>
+                  <span className="text-ink-2 text-[13px] leading-[18px]">
+                    {e.status === 'DRAFT'
+                      ? '확정 전에 공개키를 내 주세요'
+                      : e.status === 'CLOSED'
+                        ? '마감됐어요. 부분 복호화를 내 주세요'
+                        : e.status === 'TALLIED'
+                          ? '개표가 끝났어요'
+                          : `${formatDateTime(e.closesAt)} 마감 뒤에 부분 복호화를 내요`}
+                  </span>
+                </div>
+                <span className="text-accent shrink-0 text-sm font-semibold">위원 화면</span>
+              </Link>
+            ))}
+          </Card>
+        </>
       )}
 
       {rest.length > 0 && (
