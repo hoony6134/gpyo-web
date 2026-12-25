@@ -8,6 +8,7 @@ const base =
 const variants = {
   primary: 'bg-accent text-white',
   secondary: 'bg-chip text-ink-soft',
+  danger: 'bg-negative text-white',
   surface: 'bg-surface text-ink-soft',
   text: 'bg-transparent text-accent',
 } as const;

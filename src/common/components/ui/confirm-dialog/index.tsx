@@ -5,6 +5,7 @@ import { Button, buttonClass } from '../button';
 /**
  * 되돌리기 번거로운 일을 하기 전에 한 번 더 묻는 창. 좁은 화면에서는 아래에서 올라온 판처럼 보인다.
  * 열리면 취소 버튼으로 초점이 가고, Esc 나 바깥을 누르면 닫히며, 닫히면 열기 전의 자리로 초점이 돌아간다.
+ * children 에는 확인에 필요한 입력 칸 같은 것을 넣을 수 있고, confirmDisabled 인 동안에는 확인 버튼이 눌리지 않는다.
  */
 export function ConfirmDialog({
   open,
@@ -12,6 +13,9 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   cancelLabel = '취소',
+  tone = 'primary',
+  confirmDisabled = false,
+  children,
   onConfirm,
   onCancel,
 }: ConfirmDialog.Props) {
@@ -37,7 +41,10 @@ export function ConfirmDialog({
     }
     if (e.key !== 'Tab') return;
     // 초점이 창 밖으로 나가지 않게 처음과 끝을 잇는다
-    const buttons = panel.current?.querySelectorAll<HTMLElement>('button') ?? [];
+    const buttons =
+      panel.current?.querySelectorAll<HTMLElement>(
+        'button:not(:disabled), input:not(:disabled), a[href]',
+      ) ?? [];
     const first = buttons[0];
     const last = buttons[buttons.length - 1];
     if (!first || !last) return;
@@ -74,6 +81,7 @@ export function ConfirmDialog({
             {description}
           </p>
         )}
+        {children && <div className="mt-4">{children}</div>}
         <div className="mt-6 flex gap-2.5">
           <button
             ref={cancel}
@@ -83,7 +91,13 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </button>
-          <Button size="md" className="flex-1 shadow-none" onClick={onConfirm}>
+          <Button
+            size="md"
+            variant={tone}
+            className="flex-1 shadow-none"
+            disabled={confirmDisabled}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </Button>
         </div>
@@ -99,6 +113,10 @@ export namespace ConfirmDialog {
     description?: ReactNode;
     confirmLabel: string;
     cancelLabel?: string;
+    /** 확인 버튼의 모양. 지우는 일처럼 되돌릴 수 없으면 danger */
+    tone?: 'primary' | 'danger';
+    confirmDisabled?: boolean;
+    children?: ReactNode;
     onConfirm: () => void;
     onCancel: () => void;
   };

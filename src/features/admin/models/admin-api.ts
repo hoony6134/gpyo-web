@@ -10,6 +10,7 @@ import {
   type GrantItem,
   type GrantScope,
   type Group,
+  type GroupDeleteResult,
   type GroupVersion,
   type MembersPage,
   type MyQuota,
@@ -17,14 +18,21 @@ import {
   type QuotaRequest,
   type QuotaReviewItem,
   type RosterRow,
+  type RosterTemplateId,
   type UserRef,
   type VersionResult,
 } from './types';
 
 const enc = encodeURIComponent;
 
-/** 올릴 명단: 파일(csv·xls·xlsx) 또는 붙여 넣어 읽은 행 */
-export type RosterSource = { file: File } | { rows: RosterRow[] };
+/**
+ * 올릴 명단: 파일(csv·xls·xlsx), 붙여 넣어 읽은 행, 또는 붙여 넣은 글 그대로(서버가 양식에 맞춰 읽는다).
+ * template 을 주지 않으면 서버가 머리글을 보고 양식을 고른다.
+ */
+export type RosterSource =
+  | { file: File; template?: RosterTemplateId }
+  | { rows: RosterRow[] }
+  | { text: string; template?: RosterTemplateId };
 
 export const adminApi = (api: ApiClient) => ({
   orgs: () => api.get<Org[]>('/orgs'),
@@ -67,13 +75,24 @@ export const adminApi = (api: ApiClient) => ({
 
   groups: (org: string) => api.get<Group[]>(`/orgs/${enc(org)}/groups`),
   createGroup: (org: string, name: string) => api.post<Group>(`/orgs/${enc(org)}/groups`, { name }),
+  renameGroup: (groupId: string, name: string) =>
+    api.patch<Group>(`/groups/${enc(groupId)}`, { name }),
+  /** dryRun 이면 지울 수 있는지와 지워질 양만 확인한다. 쓰는 선거가 있으면 409 ROSTER_IN_USE. */
+  deleteGroup: (groupId: string, dryRun: boolean) =>
+    api.delete<GroupDeleteResult>(`/groups/${enc(groupId)}${dryRun ? '?dryRun=true' : ''}`),
   versions: (groupId: string) => api.get<GroupVersion[]>(`/groups/${enc(groupId)}/versions`),
   /** dryRun 이면 서버가 검증 결과만 돌려주고 저장하지 않는다. */
   uploadVersion: (groupId: string, source: RosterSource, dryRun: boolean) => {
     const path = `/groups/${enc(groupId)}/versions${dryRun ? '?dryRun=true' : ''}`;
     if ('rows' in source) return api.post<VersionResult>(path, { rows: source.rows });
+    if ('text' in source)
+      return api.post<VersionResult>(path, {
+        text: source.text,
+        ...(source.template ? { template: source.template } : {}),
+      });
     const form = new FormData();
     form.append('file', source.file);
+    if (source.template) form.append('template', source.template);
     return api.postForm<VersionResult>(path, form);
   },
   members: (groupId: string, version: number, page = 1) =>

@@ -6,14 +6,14 @@ import {
   type AdminStatus,
   type CreateElectionInput,
   type GroupVersion,
-  type RosterSource,
   type UserRef,
   type VersionResult,
   adminApi,
-  parseRosterText,
   parseStudentIds,
   rejectedCsv,
 } from '@/features/admin/models';
+
+import { type RosterDraft, type TemplateChoice, cleanGroupName, sourceOf } from './roster-admin';
 
 const client = adminApi(api);
 const retry = (count: number, e: unknown) =>
@@ -181,15 +181,7 @@ export function useVersionChoices(org: string | undefined) {
   };
 }
 
-export type RosterDraft = { file: File } | { text: string };
-
-function sourceOf(draft: RosterDraft): RosterSource {
-  if ('file' in draft) return { file: draft.file };
-  const rows = parseRosterText(draft.text);
-  if (rows.length === 0)
-    throw new Error('읽을 수 있는 줄이 없어요. 학번으로 시작하는 줄을 넣어 주세요.');
-  return { rows };
-}
+export type RosterUploadInput = { draft: RosterDraft; template: TemplateChoice };
 
 /**
  * 명단 올리기는 두 단계다: 미리 보기(서버가 검증만 하고 저장하지 않는다) → 저장.
@@ -197,13 +189,13 @@ function sourceOf(draft: RosterDraft): RosterSource {
  */
 export function useRosterUpload(groupId: string | undefined) {
   const qc = useQueryClient();
-  const send = (draft: RosterDraft, dryRun: boolean): Promise<VersionResult> => {
+  const send = (input: RosterUploadInput, dryRun: boolean): Promise<VersionResult> => {
     if (!groupId) throw new Error('명단을 골라 주세요.');
-    return client.uploadVersion(groupId, sourceOf(draft), dryRun);
+    return client.uploadVersion(groupId, sourceOf(input.draft, input.template), dryRun);
   };
-  const preview = useMutation({ mutationFn: (draft: RosterDraft) => send(draft, true) });
+  const preview = useMutation({ mutationFn: (input: RosterUploadInput) => send(input, true) });
   const save = useMutation({
-    mutationFn: (draft: RosterDraft) => send(draft, false),
+    mutationFn: (input: RosterUploadInput) => send(input, false),
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: ['groups'] }),
@@ -217,6 +209,40 @@ export function useRosterUpload(groupId: string | undefined) {
     reset: () => {
       preview.reset();
       save.reset();
+    },
+  };
+}
+
+export function useRenameGroup(org: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; name: string }) =>
+      client.renameGroup(input.id, cleanGroupName(input.name)),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['groups', org] }),
+  });
+}
+
+/**
+ * 명단 삭제도 두 단계다: 확인(서버가 지울 수 있는지와 지워질 양만 알려 준다) → 삭제.
+ * 쓰는 선거가 있으면 두 단계 모두 409 ROSTER_IN_USE 로 끝난다.
+ */
+export function useDeleteGroup(org: string | undefined) {
+  const qc = useQueryClient();
+  const check = useMutation({ mutationFn: (id: string) => client.deleteGroup(id, true) });
+  const remove = useMutation({
+    mutationFn: (id: string) => client.deleteGroup(id, false),
+    onSuccess: (_, id) => {
+      qc.removeQueries({ queryKey: ['group-versions', id] });
+      qc.removeQueries({ queryKey: ['members', id] });
+      return qc.invalidateQueries({ queryKey: ['groups', org] });
+    },
+  });
+  return {
+    check,
+    remove,
+    reset: () => {
+      check.reset();
+      remove.reset();
     },
   };
 }

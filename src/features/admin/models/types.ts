@@ -214,7 +214,11 @@ export type GroupVersion = {
   createdAt: string;
 };
 
-export type RejectedRow = { row: number; reason: string; message: string };
+/** label 은 하우스 거주자 양식에서 그 칸이 있는 호실 (예: "A동 G315호") */
+export type RejectedRow = { row: number; label?: string; reason: string; message: string };
+
+/** 명단 양식. standard: 학번과 이름(메일·분류는 있으면). housing: 호실배정표 */
+export type RosterTemplateId = 'standard' | 'housing';
 
 /** POST /groups/:id/versions. `?dryRun=true` 면 저장하지 않고 version, versionId 가 null 이다. */
 export type VersionResult = {
@@ -222,9 +226,40 @@ export type VersionResult = {
   versionId: string | null;
   memberCount: number;
   summary: string;
-  changes: { added: number; removed: number; changed: number };
+  /** emailCleared: 다른 것은 그대로인데 메일만 비게 된 사람 수 */
+  changes: { added: number; removed: number; changed: number; emailCleared: number };
   contentHash: string;
   rejected: RejectedRow[];
+  /** 이 명단을 읽은 양식 */
+  template: RosterTemplateId;
+  /** 머리글을 보고 알아낸 양식 */
+  detected: RosterTemplateId | null;
+  /** 읽은 호실 수 (하우스 거주자 양식) */
+  rooms: number | null;
+  /** 분류별 인원. 분류가 없으면 category 가 null */
+  categories: { category: string | null; count: number }[];
+};
+
+/** DELETE /groups/:id. `?dryRun=true` 면 지우지 않고 deleted 가 false 다. */
+export type GroupDeleteResult = {
+  id: string;
+  deleted: boolean;
+  versions: number;
+  /** 가장 최근 버전의 인원수 */
+  memberCount: number;
+  /** 지우는 명단 행 수 (모든 버전) */
+  memberRows: number;
+  /** 이 명단으로 치르고 끝난 선거 수. 그 기록은 남는다 */
+  detachedElections: number;
+  revokedGrants: number;
+};
+
+/** 409 ROSTER_IN_USE 의 elections 한 항목 */
+export type BlockingElection = {
+  id: string;
+  title: string;
+  status: string;
+  reason: 'DRAFT' | 'IN_PROGRESS';
 };
 
 export type Member = {

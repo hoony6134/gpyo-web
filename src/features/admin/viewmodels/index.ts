@@ -9,6 +9,7 @@ export {
   type VersionResult,
 } from '@/features/admin/models';
 export * from './election-form';
+export * from './roster-admin';
 export * from './use-access';
 export * from './use-admin';
 export * from './use-requests';

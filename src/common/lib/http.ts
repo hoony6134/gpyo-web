@@ -2,12 +2,20 @@
 export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
+  /** 본문에 code, message 말고 더 실린 값 (예: 명단 삭제를 막는 선거 목록) */
+  readonly details: Record<string, unknown>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details: Record<string, unknown> = {},
+  ) {
     super(message);
     this.name = 'HttpError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -17,11 +25,14 @@ export async function readJson<T>(res: Response): Promise<T> {
   const text = await res.text();
   const body = parseJson(text);
   if (!res.ok) {
-    const err = (body ?? {}) as { code?: unknown; message?: unknown };
+    const { code, message, ...details } = (
+      body && typeof body === 'object' && !Array.isArray(body) ? body : {}
+    ) as Record<string, unknown>;
     throw new HttpError(
       res.status,
-      typeof err.code === 'string' ? err.code : 'UNKNOWN',
-      typeof err.message === 'string' ? err.message : '요청을 처리하지 못했어요.',
+      typeof code === 'string' ? code : 'UNKNOWN',
+      typeof message === 'string' ? message : '요청을 처리하지 못했어요.',
+      details,
     );
   }
   return body as T;

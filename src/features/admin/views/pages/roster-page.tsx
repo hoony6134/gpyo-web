@@ -7,14 +7,28 @@ import {
   Notice,
   Pill,
   SectionTitle,
+  Skeleton,
+  Switch,
   TextArea,
   TextField,
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
-import { formatNumber, formatShort } from '@/common/utils';
+import { formatNumber, formatShort, maskStudentId } from '@/common/utils';
 import {
+  type GroupDeleteResult,
   type RosterDraft,
+  type TemplateChoice,
+  categoryLine,
+  cleanGroupName,
   downloadRejected,
+  emailClearedNotice,
+  filterMembers,
+  groupNameError,
+  hasEmail,
+  rejectedMessage,
+  rejectedWhere,
+  templateLabel,
+  uploadErrorMessage,
   useCreateGroup,
   useGroupVersions,
   useGroups,
@@ -23,7 +37,19 @@ import {
   useRosterUpload,
 } from '@/features/admin/viewmodels';
 
-import { AdminTable, ChipSelect, StatTile, Td } from '../components';
+import { AdminTable, ChipSelect, RosterManage, StatTile, Td, TemplatePicker } from '../components';
+
+/** 명단이 오기 전에 표 자리를 잡아 둔다. */
+function TableSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="flex flex-col gap-3">
+      <span className="sr-only">불러오는 중이에요</span>
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} className="h-9 w-full" />
+      ))}
+    </div>
+  );
+}
 
 export function RosterPage({ orgIds }: RosterPage.Props) {
   const orgs = useManagedOrgs(orgIds);
@@ -42,6 +68,12 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   const [file, setFile] = useState<File | null>(null);
   const [paste, setPaste] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // 양식: 처음에는 서버가 머리글을 보고 고르게 두고, 미리 보기가 알려 준 양식으로 맞춘다
+  const [template, setTemplate] = useState<TemplateChoice>('auto');
+  const [detected, setDetected] = useState(false);
+  // 학번은 그대로 보여 주고, 화면을 함께 볼 때만 가린다. 새로 고치면 다시 보인다.
+  const [masked, setMasked] = useState(false);
+  const [removed, setRemoved] = useState<{ name: string; result: GroupDeleteResult } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const draft: RosterDraft | null = file ? { file } : paste !== null ? { text: paste } : null;
@@ -49,18 +81,26 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   const saved = upload.save.data;
   const result = saved ?? preview;
   const busy = upload.preview.isPending || upload.save.isPending;
-  const q = query.trim();
-  const shown = (members.data?.items ?? []).filter(
-    (m) => !q || m.studentId.includes(q) || m.name.includes(q),
+  const shown = filterMembers(members.data?.items ?? [], query);
+  const withEmail = hasEmail(members.data?.items ?? []);
+  const nameInvalid = groupNameError(
+    name,
+    (groups.data ?? []).map((g) => g.name),
   );
+  const previewError = upload.preview.error;
+  const categories = result ? categoryLine(result.categories) : null;
+  const emailCleared = result ? emailClearedNotice(result.changes) : null;
 
   const clearDraft = () => {
     setFile(null);
     setPaste(null);
+    setTemplate('auto');
+    setDetected(false);
     upload.reset();
   };
   const pickGroup = (id: string) => {
     setPickedGroup(id);
+    setRemoved(null);
     clearDraft();
   };
 
@@ -111,29 +151,68 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
           {group && draft && !saved && (
             <Card tone="admin" as="section" className="flex flex-col gap-4">
               <SectionTitle>{file ? '올릴 파일' : '붙여 넣을 명단'}</SectionTitle>
+              <TemplatePicker
+                value={template}
+                disabled={busy}
+                onChange={(next) => {
+                  setTemplate(next);
+                  setDetected(false);
+                  upload.reset();
+                }}
+              />
               {file ? (
                 <span className="text-ink-2 text-sm break-all">
-                  {file.name} · {formatNumber(Math.ceil(file.size / 1024))}KB
+                  {file.name}, {formatNumber(Math.ceil(file.size / 1024))}KB
                 </span>
               ) : (
-                <TextArea
-                  rows={6}
-                  value={paste ?? ''}
-                  onChange={(e) => {
-                    setPaste(e.target.value);
-                    upload.reset();
-                  }}
-                  aria-label="붙여 넣을 명단"
-                  placeholder={'학번, 이름, 메일, 분류\n20245001, 김지스트, gist@gm.gist.ac.kr, G'}
-                />
+                <>
+                  <TextArea
+                    rows={6}
+                    value={paste ?? ''}
+                    onChange={(e) => {
+                      setPaste(e.target.value);
+                      upload.reset();
+                    }}
+                    aria-label="붙여 넣을 명단"
+                    placeholder={
+                      template === 'housing'
+                        ? '엑셀에서 머리글 행부터 복사해 붙여 넣어 주세요'
+                        : '학번, 이름\n20245001, 김지스트'
+                    }
+                  />
+                  <span className="text-ink-2 text-[13px] leading-[19px]">
+                    {template === 'housing'
+                      ? '호실배정표를 엑셀에서 머리글 행(동, 호실, 거주현황)까지 함께 복사해 붙여 넣어 주세요.'
+                      : '한 줄에 한 명씩 학번, 이름 순서로 적어 주세요. 분류가 있으면 이름 뒤에 적어요. 메일은 적지 않아도 돼요.'}
+                  </span>
+                </>
               )}
               <div className="flex flex-wrap items-center gap-2.5">
                 {!preview ? (
-                  <Button size="sm" disabled={busy} onClick={() => upload.preview.mutate(draft)}>
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      upload.preview.mutate(
+                        { draft, template },
+                        {
+                          onSuccess: (r) => {
+                            if (template !== 'auto') return;
+                            setTemplate(r.template);
+                            setDetected(true);
+                          },
+                        },
+                      )
+                    }
+                  >
                     {upload.preview.isPending ? '확인하는 중' : '미리 보기'}
                   </Button>
                 ) : (
-                  <Button size="sm" disabled={busy} onClick={() => upload.save.mutate(draft)}>
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => upload.save.mutate({ draft, template })}
+                  >
                     {upload.save.isPending
                       ? '저장하는 중'
                       : `v${(current?.version ?? 0) + 1}로 저장`}
@@ -143,11 +222,23 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                   취소
                 </Button>
                 <span className="text-ink-2 text-[13px]">
-                  {preview ? '아직 저장하지 않았어요.' : 'csv · xls · xlsx'}
+                  {preview
+                    ? '아직 저장하지 않았어요.'
+                    : file
+                      ? 'csv, xls, xlsx 파일을 읽을 수 있어요.'
+                      : ''}
                 </span>
               </div>
+              {detected && preview && (
+                <span className="text-ink-2 text-[13px] leading-[19px]">
+                  머리글을 보고 '{templateLabel(preview.template)}' 양식으로 읽었어요. 다른 양식으로
+                  읽으려면 위에서 바꿔 주세요.
+                </span>
+              )}
               {upload.preview.isError && (
-                <Notice tone="negative">{errorMessage(upload.preview.error)}</Notice>
+                <Notice tone="negative">
+                  {uploadErrorMessage(previewError) ?? errorMessage(previewError)}
+                </Notice>
               )}
               {upload.save.isError && (
                 <Notice tone="negative">{errorMessage(upload.save.error)}</Notice>
@@ -164,10 +255,14 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                 </span>
               </div>
               <div className="grid grid-cols-4 gap-3 max-[640px]:grid-cols-2">
-                <StatTile
-                  label="읽은 행"
-                  value={formatNumber(result.memberCount + result.rejected.length)}
-                />
+                {result.rooms !== null ? (
+                  <StatTile label="읽은 호실" value={formatNumber(result.rooms)} />
+                ) : (
+                  <StatTile
+                    label="읽은 행"
+                    value={formatNumber(result.memberCount + result.rejected.length)}
+                  />
+                )}
                 <StatTile
                   label="명단에 넣음"
                   value={formatNumber(result.memberCount)}
@@ -175,26 +270,35 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                 />
                 <StatTile label="이전 버전 대비" value={result.summary || '변화 없음'} />
                 <StatTile
-                  label="빠진 행"
+                  label={result.rooms !== null ? '빠진 칸' : '빠진 행'}
                   value={formatNumber(result.rejected.length)}
                   tone={result.rejected.length ? 'negative' : 'neutral'}
                 />
               </div>
-              <span className="text-ink-2 text-[13px] leading-[18px]">
-                추가 {formatNumber(result.changes.added)}명 · 삭제{' '}
-                {formatNumber(result.changes.removed)}명 · 변경{' '}
-                {formatNumber(result.changes.changed)}명
+              <span className="text-ink-2 text-[13px] leading-[19px]">
+                '{templateLabel(result.template)}' 양식으로 읽었어요. 추가{' '}
+                {formatNumber(result.changes.added)}명, 삭제 {formatNumber(result.changes.removed)}
+                명, 변경 {formatNumber(result.changes.changed)}명이에요.
               </span>
+              {categories && (
+                <span className="text-[14px] leading-5">
+                  <span className="text-ink-2 mr-1.5 text-[13px] font-semibold">
+                    {result.template === 'housing' ? '하우스별' : '분류별'}
+                  </span>
+                  {categories}
+                </span>
+              )}
+              {emailCleared && <Notice tone="warning">{emailCleared}</Notice>}
               {result.rejected.length > 0 && (
                 <>
                   <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-                    {result.rejected.map((r) => (
+                    {result.rejected.map((r, i) => (
                       <li
-                        key={`${r.row}-${r.reason}`}
+                        key={`${i}-${r.row}-${r.reason}`}
                         className="flex items-start gap-2.5 text-sm leading-5"
                       >
-                        <Pill tone="negative">{r.row}행</Pill>
-                        <span className="min-w-0 pt-[3px]">{r.message}</span>
+                        <Pill tone="negative">{rejectedWhere(r)}</Pill>
+                        <span className="min-w-0 pt-[3px]">{rejectedMessage(r)}</span>
                       </li>
                     ))}
                   </ul>
@@ -204,7 +308,7 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                     className="self-start"
                     onClick={() => downloadRejected(result.rejected)}
                   >
-                    빠진 행만 내려받기
+                    빠진 줄만 내려받기
                   </Button>
                 </>
               )}
@@ -225,16 +329,22 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                     </span>
                   )}
                 </SectionTitle>
-                <TextField
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="학번·이름 검색"
-                  aria-label="학번·이름 검색"
-                  className="h-10 w-[200px] max-w-full rounded-[10px] text-sm"
-                />
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+                  <span className="text-ink-2 flex items-center gap-2 text-[13px] font-semibold">
+                    학번 가리기
+                    <Switch checked={masked} onChange={setMasked} label="학번 가리기" />
+                  </span>
+                  <TextField
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="학번이나 이름 검색"
+                    aria-label="학번이나 이름 검색"
+                    className="h-10 w-[200px] max-w-full rounded-[10px] text-sm"
+                  />
+                </div>
               </div>
               {versions.isPending ? (
-                <span className="text-ink-2 text-sm">불러오는 중이에요.</span>
+                <TableSkeleton />
               ) : versions.isError ? (
                 <span className="text-negative text-sm font-semibold">
                   {errorMessage(versions.error)}
@@ -242,19 +352,22 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
               ) : !current ? (
                 <span className="text-ink-2 text-sm">아직 올린 명단이 없어요.</span>
               ) : members.isPending ? (
-                <span className="text-ink-2 text-sm">불러오는 중이에요.</span>
+                <TableSkeleton />
               ) : members.isError ? (
                 <span className="text-negative text-sm font-semibold">
                   {errorMessage(members.error)}
                 </span>
               ) : (
                 <>
-                  <AdminTable head={['학번', '이름', '메일', '분류']} minWidth={480}>
+                  <AdminTable
+                    head={withEmail ? ['학번', '이름', '메일', '분류'] : ['학번', '이름', '분류']}
+                    minWidth={withEmail ? 480 : 320}
+                  >
                     {shown.map((m) => (
                       <tr key={m.studentId}>
-                        <Td header>{m.studentId}</Td>
+                        <Td header>{masked ? maskStudentId(m.studentId) : m.studentId}</Td>
                         <Td>{m.name}</Td>
-                        <Td>{m.email ?? '—'}</Td>
+                        {withEmail && <Td>{m.email ?? '—'}</Td>}
                         <Td>{m.category ?? '—'}</Td>
                       </tr>
                     ))}
@@ -290,6 +403,24 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                 확정된 선거의 명부는 바뀌지 않아요.
               </span>
             </Card>
+          )}
+          {group && groups.data && (
+            <RosterManage
+              key={group.id}
+              org={org}
+              group={group}
+              groups={groups.data}
+              onDeleted={(r) => {
+                pickGroup('');
+                setRemoved({ name: group.name, result: r });
+              }}
+            />
+          )}
+          {removed && (
+            <Notice tone="positive">
+              '{removed.name}' 명단을 삭제했어요. 학번과 이름{' '}
+              {formatNumber(removed.result.memberRows)}줄을 지웠어요.
+            </Notice>
           )}
           <Card tone="admin" as="section" className="flex flex-col gap-3">
             <SectionTitle>명단 묶음</SectionTitle>
@@ -342,9 +473,9 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
             <Button
               size="sm"
               variant="secondary"
-              disabled={createGroup.isPending || !name.trim() || !org}
+              disabled={createGroup.isPending || !!nameInvalid || !org}
               onClick={() =>
-                createGroup.mutate(name.trim(), {
+                createGroup.mutate(cleanGroupName(name), {
                   onSuccess: (g) => {
                     pickGroup(g.id);
                     setName('');
@@ -354,6 +485,9 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
             >
               명단 만들기
             </Button>
+            {name.trim() && nameInvalid && (
+              <span className="text-negative text-[13px] font-semibold">{nameInvalid}</span>
+            )}
             {createGroup.isError && (
               <Notice tone="negative">{errorMessage(createGroup.error)}</Notice>
             )}

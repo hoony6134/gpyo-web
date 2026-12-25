@@ -19,11 +19,13 @@ const { pathToFileURL } = require('node:url');
 
 const { chromium } = require('playwright');
 
+const { rosterBackend, rosterScenario } = require('./render-check-roster.cjs');
+
 const root = resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const noBuild = args.includes('--no-build');
 const out = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '.render-check'));
-const PORT = 4179;
+const PORT = Number(process.env.RENDER_CHECK_PORT) || 4179;
 const WEB = `http://localhost:${PORT}`;
 const API = 'https://api.gpyo.test/v1';
 const BOX_ORIGIN = 'https://box.gpyo.test';
@@ -303,7 +305,11 @@ async function fakeBackends() {
     versionId: `gv${group.latestVersion + 1}`,
     memberCount: 1283,
     summary: '+12, −4',
-    changes: { added: 12, removed: 4, changed: 2 },
+    changes: { added: 12, removed: 4, changed: 2, emailCleared: 0 },
+    template: 'standard',
+    detected: 'standard',
+    rooms: null,
+    categories: ['C', 'G', 'I', 'S', 'T'].map((category, i) => ({ category, count: 255 + i })),
     contentHash: 'c0ffee'.repeat(10) + 'beef',
     rejected: [
       { row: 214, reason: 'INVALID_STUDENT_ID', message: '학부생 학번 형식이 아닙니다.' },
@@ -587,6 +593,8 @@ async function fakeBackends() {
     access.audit.length = auditLength;
   };
 
+  const roster = rosterBackend({ group, iso, record });
+
   function api(method, path, headers, body, query) {
     const auth = headers.authorization === `Bearer ${SESSION.token}`;
     const m = (re) => path.match(re);
@@ -810,7 +818,7 @@ async function fakeBackends() {
     }
     if (path === '/elections' && method === 'GET')
       return [200, access.noElections ? [] : [...elections.values()].map(summary)];
-    if (path === '/orgs/org1/groups' && method === 'GET') return [200, [group]];
+    if ((r = roster.api(method, path, body, query))) return r;
     if (path === '/orgs/org1/elections' && method === 'POST') {
       created.push(body);
       return [201, { id: 'e-i16', status: 'DRAFT' }];
@@ -1066,6 +1074,7 @@ async function fakeBackends() {
           path: url.pathname,
           query: url.searchParams.toString(),
           headers,
+          body,
         });
         let status, payload;
         try {
@@ -1104,6 +1113,7 @@ async function fakeBackends() {
     }),
     closed,
     g,
+    roster,
   };
 }
 
@@ -1794,6 +1804,16 @@ async function fakeBackends() {
     await page.getByRole('cell', { name: '시스템 관리자', exact: true }).waitFor();
     await shot(page, `admin-${label}-07d-access-system`);
     backends.access.reset();
+    await context.close();
+  }
+
+  // ── 명단: 학번 가리기, 이름 바꾸기, 양식, 삭제 (390, 1280) ──
+  for (const [label, width, height] of [
+    ['390', 390, 844],
+    ['1280', 1280, 1040],
+  ]) {
+    const { context, page } = await open({ width, height });
+    await rosterScenario({ page, go, shot, problems, backends, label });
     await context.close();
   }
 
