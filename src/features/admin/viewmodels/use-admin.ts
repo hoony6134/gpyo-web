@@ -197,6 +197,20 @@ export function useAssignTrustees(id: string) {
   });
 }
 
+/** 문턱 방식의 키 절차를 새 이름으로 처음부터 다시 시작한다. 앞선 기록은 버린다. */
+export function useRestartKeygen(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.restartKeygen(id),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+        qc.invalidateQueries({ queryKey: ['election', id] }),
+        qc.invalidateQueries({ queryKey: ['keygen', id] }),
+      ]),
+  });
+}
+
 /** 개표 위원 본인의 공개키 제출. 보내는 것은 { h, pok } 뿐이다. */
 export function useSubmitTrusteeKey(id: string) {
   const qc = useQueryClient();

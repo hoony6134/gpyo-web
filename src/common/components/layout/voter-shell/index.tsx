@@ -5,6 +5,7 @@ import { Link, type LinkProps } from '@tanstack/react-router';
 import { cn } from '@/common/utils';
 
 import { ChevronLeft, PageSkeleton, Spinner } from '../../ui';
+import { PageMotion } from '../page-motion';
 
 /**
  * 투표자 화면의 틀. 폭은 480 까지만 넓어지고 가운데에 놓인다. 넓은 화면에서는 바깥을 한 단계 어둡게 깔고 본문을 둥근 판으로 띄운다(그림자 없음). 판은 화면에 고정되고 안쪽만 스크롤된다.
@@ -33,7 +34,7 @@ export function VoterShell({
           className,
         )}
       >
-        {children}
+        <PageMotion>{children}</PageMotion>
       </Tag>
     </div>
   );

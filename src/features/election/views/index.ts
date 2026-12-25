@@ -9,6 +9,7 @@ export { TurnoutPage } from './pages/turnout-page';
 export { VerifyPage } from './pages/verify-page';
 export {
   BoardCheckPanel,
+  KeyFingerprint,
   MilestoneList,
   ParticipantSummaryView,
   QuorumMeter,

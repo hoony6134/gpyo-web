@@ -1,6 +1,7 @@
 export * from './admin-table';
 export * from './electorate-fields';
 export * from './house-import-card';
+export * from './keygen-status';
 export * from './materials-editor';
 export * from './milestones-editor';
 export * from './quota-request-panel';

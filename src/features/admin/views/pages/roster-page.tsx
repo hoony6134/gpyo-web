@@ -95,6 +95,8 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   const [removed, setRemoved] = useState<{ name: string; result: GroupDeleteResult } | null>(null);
   // 하우스 사이트에서 가져오기 안내를 펼쳤는가
   const [houseOpen, setHouseOpen] = useState(false);
+  // 하우스 사이트 연동은 하우스 단체만 쓰므로, 이름에 '하우스'가 든 단체에서만 메뉴를 보여 준다(서버 제한은 아니다)
+  const houseOrg = !!orgs.find((o) => o.id === org)?.name.includes('하우스');
   const fileInput = useRef<HTMLInputElement>(null);
 
   const draft: RosterDraft | null = file ? { file } : paste !== null ? { text: paste } : null;
@@ -153,18 +155,20 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
               <Button size="sm" onClick={() => fileInput.current?.click()}>
                 파일 올리기
               </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-expanded={houseOpen}
-                onClick={() => {
-                  const next = !houseOpen;
-                  clearDraft();
-                  setHouseOpen(next);
-                }}
-              >
-                하우스 사이트에서 가져오기
-              </Button>
+              {houseOrg && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-expanded={houseOpen}
+                  onClick={() => {
+                    const next = !houseOpen;
+                    clearDraft();
+                    setHouseOpen(next);
+                  }}
+                >
+                  하우스 사이트에서 가져오기
+                </Button>
+              )}
               <input
                 ref={fileInput}
                 type="file"

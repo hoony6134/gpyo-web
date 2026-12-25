@@ -27,10 +27,14 @@ import {
   candidatesOf,
   electorateTotalOf,
   defaultElectionForm,
+  MAX_TRUSTEES,
+  MIN_KEY_THRESHOLD,
   formFromStatus,
+  keyThresholdAdvice,
   materialDraftsOf,
   optionsOf,
   toCreateInput,
+  usesThreshold,
   useCreateElection,
   useManagedOrgs,
   useUpdateElection,
@@ -91,7 +95,7 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
     setSubmitted(true);
     if (found.length || !org) return;
     if (edit) {
-      update.mutate(toCreateInput(form), {
+      update.mutate(toCreateInput(form, edit.status.keyMode?.mode ?? 'ALL'), {
         onSuccess: () => navigate({ to: '/admin/elections/$id', params: { id: edit.id } }),
       });
       return;
@@ -188,6 +192,53 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                 수 있고, 선거인에게는 투표하기 전에 이 사실을 알려요. 표를 암호화하지 않아서 개표
                 위원과 투표함을 쓰지 않아요.
               </Notice>
+            )}
+            {form.ballotType === 'SECRET' && (
+              <>
+                <Choice label="개표에 필요한 위원">
+                  <SegmentedControl
+                    label="개표에 필요한 위원"
+                    value={form.keyMode}
+                    onChange={(v) => set('keyMode', v)}
+                    options={[
+                      { value: 'ALL', label: '전원 참여' },
+                      { value: 'THRESHOLD', label: '일부만 (실험 기능)' },
+                    ]}
+                  />
+                </Choice>
+                {usesThreshold(form) && (
+                  <>
+                    <Choice label="필요한 위원 수">
+                      <ChipNumber
+                        label="개표에 필요한 위원 수"
+                        value={form.keyThreshold}
+                        min={MIN_KEY_THRESHOLD}
+                        max={MAX_TRUSTEES}
+                        suffix="명"
+                        onChange={(v) => set('keyThreshold', v)}
+                      />
+                    </Choice>
+                    <Notice tone="warning">
+                      실험 기능이에요. 개표 위원 가운데 여기서 정한 수만 모이면 개표할 수 있어서,
+                      위원 한두 명이 키를 잃어도 결과를 낼 수 있어요. 대신 같은 수의 위원이 짜면
+                      개표 전에 표를 열 수 있어요. 전원 참여에서는 위원 모두가 짜야 하는 일이에요.
+                      이 절차는 아직 외부 검토를 받지 않았어요. 확정한 뒤에는 방식과 수를 바꿀 수
+                      없어요.
+                    </Notice>
+                    {keyThresholdAdvice(form.keyThreshold, edit?.status.trustees.length) && (
+                      <Notice tone="warning">
+                        {keyThresholdAdvice(form.keyThreshold, edit?.status.trustees.length)}
+                      </Notice>
+                    )}
+                    {edit?.status.keyMode?.mode === 'THRESHOLD' &&
+                      edit.status.keyMode.threshold !== form.keyThreshold && (
+                        <Notice tone="warning">
+                          필요한 위원 수를 바꾸면 진행하던 키 절차는 버리고 처음부터 다시 해요.
+                        </Notice>
+                      )}
+                  </>
+                )}
+              </>
             )}
             <Choice label="안건 유형">
               <SegmentedControl
@@ -606,7 +657,9 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                 ? '초안을 덮어써요. 확정하기 전까지는 몇 번이든 고칠 수 있어요.'
                 : form.ballotType === 'OPEN'
                   ? '초안으로 저장돼요. 다음 화면에서 확인하고 확정해요.'
-                  : '초안으로 저장돼요. 다음 화면에서 개표 위원을 지정하고 확정해요.'}
+                  : usesThreshold(form)
+                    ? '초안으로 저장돼요. 다음 화면에서 개표 위원을 지정하면 위원들이 키 절차를 함께 치르고, 그 뒤에 확정해요.'
+                    : '초안으로 저장돼요. 다음 화면에서 개표 위원을 지정하고 확정해요.'}
             </span>
             <Button type="submit" size="sm" block disabled={saving}>
               {saving ? '저장하는 중' : edit ? '초안 저장' : '초안 만들기'}

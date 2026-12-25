@@ -13,7 +13,7 @@
         "clsx": "^2.1.1",
         "dayjs": "^1.11.20",
         "framer-motion": "^15.0.3",
-        "gpyo-crypto": "github:hoony6134/gpyo-crypto#5f83b08ee6c91a4a4776720c8d99622136d407f6",
+        "gpyo-crypto": "github:hoony6134/gpyo-crypto#2cef4a8881e8810ed14a171640bb72fb02c5ee89",
         "pretendard": "^1.3.9",
         "react": "^19.2.0",
         "react-dom": "^19.2.0",
@@ -908,7 +908,7 @@
 
     "gopd": ["gopd@1.2.0", "", {}, "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg=="],
 
-    "gpyo-crypto": ["gpyo-crypto@github:hoony6134/gpyo-crypto#5f83b08", { "dependencies": { "@noble/curves": "^2.0.0", "@noble/hashes": "^2.0.0" } }, "hoony6134-gpyo-crypto-5f83b08", "sha512-8IK4+2Q/TURiaHjXiwP3wbwH+mXHRiworjpBCDHf+B/vfQzUqAkC8cM+0EdbLerO5uGQ9l2+a830ns76NPf8Mw=="],
+    "gpyo-crypto": ["gpyo-crypto@github:hoony6134/gpyo-crypto#2cef4a8", { "dependencies": { "@noble/curves": "^2.0.0", "@noble/hashes": "^2.0.0" } }, "hoony6134-gpyo-crypto-2cef4a8", "sha512-wVsJltU/VqDEeY9aSR/KL6DZo4f7fNSTeTVi2kxb4HTbu1P1qknRrOnxateFSVbqFITtrrY0DOOIZUThG/wTDQ=="],
 
     "graceful-fs": ["graceful-fs@4.2.12", "", {}, "sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw=="],
 

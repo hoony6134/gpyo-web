@@ -3,14 +3,17 @@ import {
   ESCROW_FORMAT,
   EscrowError,
   type EscrowContext,
+  type KeyKind,
   type PasskeyWrap,
   type PhraseKeyPair,
   type PhraseWrap,
+  type TaggedKey,
   checkPhraseTag,
+  expectKind,
+  openWithPasskey,
+  openWithPhrase,
   phraseKeyPair,
   phraseTag,
-  unwrapWithPasskey,
-  unwrapWithPhrase,
   wrapForPhrase,
   wrapWithPasskey,
 } from './escrow';
@@ -135,28 +138,31 @@ const ctxOf = (
   h: b.h,
 });
 
-async function openBlob(d: VaultDeps, u: Unlocked, b: EscrowBlob): Promise<string> {
+async function openBlob(d: VaultDeps, u: Unlocked, b: EscrowBlob): Promise<TaggedKey> {
   if (b.format !== ESCROW_FORMAT)
     throw new EscrowError(
       'FORMAT',
       '이 앱이 모르는 형식으로 맡겨 둔 키예요. 앱을 새로 고친 뒤 다시 해 주세요.',
     );
-  if (u.via === 'phrase') return unwrapWithPhrase(u.pair, ctxOf(d, b), b.phrase);
+  if (u.via === 'phrase') return openWithPhrase(u.pair, ctxOf(d, b), b.phrase);
   if (!b.passkey)
     throw new VaultError('BROKEN', '이 키는 패스키로 감싸 두지 않았어요. 복구 문구를 써 주세요.');
-  return unwrapWithPasskey(u.prf, ctxOf(d, b), b.passkey);
+  return openWithPasskey(u.prf, ctxOf(d, b), b.passkey);
 }
 
-/** 맡겨 둔 키를 받아 실제로 풀고, 공개키와 맞는지 확인한다. 풀리면 확인 시각을 남긴다. */
+/**
+ * 맡겨 둔 키를 받아 실제로 풀고, 공개키(문턱 방식이면 비밀의 식별값)와 맞는지 확인한다. 풀리면 확인 시각을 남긴다.
+ * kind 를 주지 않으면 전원 방식의 비밀키를 기대한다. 안에 든 것이 다른 종류면 내주지 않는다.
+ */
 export async function openKey(
   d: VaultDeps,
   u: Unlocked,
-  o: { electionId: string; index: number; h: string },
+  o: { electionId: string; index: number; h: string; kind?: KeyKind },
 ): Promise<string> {
   const blob = await d.api.getEscrow(o.electionId, o.h);
   if (blob.electionId !== o.electionId || blob.index !== o.index || blob.h !== o.h)
     throw new VaultError('BROKEN', '서버가 다른 선거나 다른 위원의 보관분을 돌려줬어요.');
-  const x = await openBlob(d, u, blob);
+  const x = expectKind(await openBlob(d, u, blob), o.kind ?? 'scalar');
   await d.api.markVerified(o.electionId, { h: o.h, factor: u.via });
   return x;
 }
@@ -169,18 +175,19 @@ export async function storeKey(
   d: VaultDeps,
   v: VaultInfo,
   u: Unlocked,
-  key: { electionId: string; index: number; x: string; h: string },
+  key: { electionId: string; index: number; x: string; h: string; kind?: KeyKind },
 ): Promise<void> {
   if (!v.phrase) throw new VaultError('NOT_SET', '먼저 키 보관을 준비해 주세요.');
   if (v.passkey && u.via !== 'passkey')
     throw new VaultError('NEED_PASSKEY', '새 키를 맡기려면 패스키로 확인해야 해요.');
   const c = ctxOf(d, key);
+  const secret: TaggedKey = { kind: key.kind ?? 'scalar', x: key.x };
   const phrasePublicKey = u.via === 'passkey' ? u.phrasePublicKey : u.pair.publicKey;
   await d.api.putEscrow(key.electionId, {
     expect: expectOf(v),
     h: key.h,
-    phrase: await wrapForPhrase(phrasePublicKey, c, key.x),
-    ...(u.via === 'passkey' ? { passkey: await wrapWithPasskey(u.prf, c, key.x) } : {}),
+    phrase: await wrapForPhrase(phrasePublicKey, c, secret),
+    ...(u.via === 'passkey' ? { passkey: await wrapWithPasskey(u.prf, c, secret) } : {}),
   });
   // 서버에 실제로 들어간 것을 되받아 풀어 본다
   if ((await openKey(d, u, key)) !== key.x)
@@ -192,7 +199,7 @@ type Rewrapped = { electionId: string; h: string; passkey?: PasskeyWrap; phrase?
 /** 가진 보관분을 전부 푼다. 하나라도 풀리지 않으면 멈춘다. */
 async function openAll(d: VaultDeps, v: VaultInfo, u: Unlocked) {
   const blobs = await d.api.allEscrows();
-  const opened: { blob: EscrowBlob; x: string }[] = [];
+  const opened: { blob: EscrowBlob; x: TaggedKey }[] = [];
   for (const blob of blobs) {
     try {
       opened.push({ blob, x: await openBlob(d, u, blob) });

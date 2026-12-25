@@ -1,6 +1,7 @@
 import { type ApiClient } from '@/common/lib';
 
 import {
+  type ClosingInfo,
   type ElectionInfo,
   type ElectionResult,
   type ElectionSummary,
@@ -29,6 +30,9 @@ export const electionApi = (api: ApiClient) => ({
     api.post<{ id: string; status: string; released: boolean }>(
       `/elections/${enc(id)}/tally/release`,
     ),
+  /** 키 방식, 선거 공개키, 마감 공고. 누구에게나 같은 값이다 */
+  closing: (id: string) =>
+    api.get<ClosingInfo>(`/elections/${enc(id)}/closing`, { auth: 'optional' }),
   result: (id: string) => api.get<ElectionResult>(`/elections/${enc(id)}/result`),
   /** 명부 없는 선거의 참여 수. 공표한 뒤에는 로그인 없이 열린다. */
   participantSummary: (id: string) =>

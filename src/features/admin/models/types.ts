@@ -2,8 +2,10 @@
 import { type Material } from '@/common/utils';
 import {
   type BallotType,
+  type ClosingNotice,
   type ElectorateMode,
   type Extension,
+  type KeyModeInfo,
   type WinRuleKind,
 } from '@/features/election/models';
 
@@ -185,6 +187,26 @@ export type CreateElectionInput = {
   turnoutRefreshMin: number;
   ballotType: BallotType;
   approvalRules: ApprovalRules;
+  /** 개표 위원 키의 방식(비밀투표만). 보내지 않으면 전원 방식 */
+  keyMode?: KeyMode;
+  /** 문턱 방식에서 개표에 필요한 위원 수 (2 이상) */
+  keyThreshold?: number;
+};
+
+/** ALL: 위원 전원이 모여야 개표한다. THRESHOLD: 정한 수의 위원이 모이면 개표한다(실험 기능) */
+export type KeyMode = 'ALL' | 'THRESHOLD';
+
+/** 문턱 방식의 키 절차가 어디까지 왔는지 (GET /elections/:id/admin 의 keygen) */
+export type KeygenSummary = {
+  /** 절차의 이름. 다시 시작할 때마다 바뀐다 */
+  ceremony: string;
+  stage: 'keys' | 'deals' | 'confirms' | 'complete' | 'aborted';
+  /** 지금 단계에서 아직 올리지 않은 위원 번호 */
+  waiting: number[];
+  /** 올라온 불만과 그 판정. 하나라도 있으면 이 절차는 무효다 */
+  verdicts: { by: number; against: number; atFault: number }[];
+  submitted: { keys: boolean[]; deals: boolean[]; confirms: boolean[] };
+  startedAt: string | null;
 };
 
 /** 선거를 만들거나 상태를 바꾸는 요청의 응답 */
@@ -208,6 +230,7 @@ export type TrusteeStatus = {
   index: number;
   userId: string;
   name: string;
+  /** 전원 방식: 공개키를 냈는지. 문턱 방식: 키 절차의 세 단계를 모두 마쳤는지 */
   keySubmitted: boolean;
   /** 투표함에 부분 복호화를 냈는지. 투표함에서 읽지 못하면 false */
   decryptionSubmitted: boolean;
@@ -283,6 +306,15 @@ export type AdminStatus = {
   quorumPct?: number | null;
   /** 지금 투표율이 개표 기준을 넘었는지. 기준이 없거나 확정 전이면 null */
   quorumMet?: boolean | null;
+  /** 개표 위원 키의 방식. 기명투표면 null */
+  keyMode?: KeyModeInfo | null;
+  /** 선거 공개키 (16진) */
+  publicKey?: string | null;
+  /** 문턱 방식의 키 절차. 전원 방식이거나 아직 시작할 수 없는 설정이면 null */
+  keygen?: KeygenSummary | null;
+  /** 개표에 필요한 부분 복호화 수 */
+  decryptionsRequired?: number | null;
+  closing?: ClosingNotice | null;
 };
 
 export type RosterRow = { studentId: string; name: string; email?: string; category?: string };

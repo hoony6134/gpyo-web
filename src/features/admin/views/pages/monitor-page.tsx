@@ -21,6 +21,7 @@ import { errorMessage } from '@/common/lib';
 import { cn, formatDateTime, formatNumber, formatPct } from '@/common/utils';
 import {
   type ElectionCan,
+  keygenStepsDone,
   useAdminStatus,
   titleMatches,
   useAssignTrustees,
@@ -39,7 +40,7 @@ import {
   statusBadge,
 } from '@/features/election';
 
-import { LifecyclePanel, StatTile } from '../components';
+import { KeygenStatus, LifecyclePanel, StatTile } from '../components';
 
 const headline: Record<string, string> = {
   DRAFT: '위원을 지정하고 확정해 주세요',
@@ -102,7 +103,13 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
       : null;
   // 기명투표는 표를 암호화하지 않으므로 개표 위원이 없다
   const openBallot = status.ballotType === 'OPEN';
-  const keysReady = openBallot || (trustees.length > 0 && trustees.every((t) => t.keySubmitted));
+  // 문턱 방식(실험 기능)에서는 위원들이 키 절차를 끝내야 확정할 수 있다
+  const threshold = !openBallot && status.keyMode?.mode === 'THRESHOLD';
+  const keysReady =
+    openBallot ||
+    (threshold
+      ? status.keygen?.stage === 'complete'
+      : trustees.length > 0 && trustees.every((t) => t.keySubmitted));
   const iAmTrustee = trustees.some((t) => t.userId === userId);
   const extensions = status.extensions ?? [];
   const ended = endedNotice(state);
@@ -265,8 +272,9 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
             <Card tone="admin" as="section" className="flex flex-col gap-3">
               <SectionTitle>초안</SectionTitle>
               <span className="text-ink-2 text-sm leading-[21px]">
-                확정하기 전에는 언제든 설정을 고치거나 초안을 파기할 수 있어요. 개표 위원이 공개키를
-                냈는지와는 상관없어요.
+                {threshold
+                  ? '확정하기 전에는 언제든 설정을 고치거나 초안을 파기할 수 있어요. 개표 위원이 키 절차를 어디까지 했는지와는 상관없어요.'
+                  : '확정하기 전에는 언제든 설정을 고치거나 초안을 파기할 수 있어요. 개표 위원이 공개키를 냈는지와는 상관없어요.'}
               </span>
               <div className="flex flex-wrap gap-2">
                 {can.edit && (
@@ -309,9 +317,11 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
             <div className="flex items-center justify-between gap-3">
               <SectionTitle>개표 위원</SectionTitle>
               <span className="text-ink-2 text-sm font-semibold">
-                키 {trustees.filter((t) => t.keySubmitted).length} / {trustees.length}
+                {threshold ? '키 절차' : '키'} {trustees.filter((t) => t.keySubmitted).length} /{' '}
+                {trustees.length}
               </span>
             </div>
+            <KeygenStatus id={id} status={status} draft={draft} canEdit={can.edit} />
             {trustees.length === 0 && (
               <span className="text-ink-2 text-sm">아직 지정하지 않았어요.</span>
             )}
@@ -324,7 +334,13 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                   {t.name}
                 </span>
                 <Pill tone={t.keySubmitted ? 'positive' : 'neutral'}>
-                  {t.keySubmitted ? '키 제출함' : '키 대기'}
+                  {threshold
+                    ? t.keySubmitted
+                      ? '절차 마침'
+                      : `3단계 중 ${keygenStepsDone(status, t.index)}단계`
+                    : t.keySubmitted
+                      ? '키 제출함'
+                      : '키 대기'}
                 </Pill>
               </div>
             ))}
@@ -348,14 +364,16 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                 {assign.isError && <Notice tone="negative">{errorMessage(assign.error)}</Notice>}
                 {assign.isSuccess && assign.data.resubmit.length > 0 && (
                   <Notice tone="warning">
-                    위원 번호가 바뀌어서 공개키를 다시 내야 하는 사람이 있어요:{' '}
+                    {threshold
+                      ? '위원이 바뀌어서 키 절차를 처음부터 다시 해야 하는 사람이 있어요: '
+                      : '위원 번호가 바뀌어서 공개키를 다시 내야 하는 사람이 있어요: '}
                     {assign.data.resubmit.join(', ')}
                   </Notice>
                 )}
                 <span className="text-ink-2 text-[13px] leading-[18px]">
-                  적은 순서가 위원 번호예요. 한 번 이상 로그인한 사람만 지정할 수 있어요. 다시
-                  지정해도 번호가 그대로인 위원이 낸 공개키는 남아요. 번호가 바뀐 위원과 새로 들어온
-                  위원은 공개키를 내야 해요.
+                  {threshold
+                    ? '적은 순서가 위원 번호예요. 한 번 이상 로그인한 사람만 지정할 수 있어요. 위원이나 순서를 바꾸면 진행하던 키 절차는 버리고, 위원 모두가 처음부터 다시 해요.'
+                    : '적은 순서가 위원 번호예요. 한 번 이상 로그인한 사람만 지정할 수 있어요. 다시 지정해도 번호가 그대로인 위원이 낸 공개키는 남아요. 번호가 바뀐 위원과 새로 들어온 위원은 공개키를 내야 해요.'}
                 </span>
               </>
             )}
@@ -394,7 +412,11 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                       : openBallot
                         ? '확정하면 설정과 명부를 고정해요.'
                         : '확정하면 명부를 고정하고 투표함에 선거를 등록해요.'
-                    : '위원 전원이 공개키를 내야 확정할 수 있어요.'}
+                    : threshold
+                      ? status.keygen?.stage === 'aborted'
+                        ? '키 절차가 무효가 됐어요. 다시 시작해서 위원 전원이 마쳐야 확정할 수 있어요.'
+                        : '위원 전원이 키 절차를 마쳐야 확정할 수 있어요.'
+                      : '위원 전원이 공개키를 내야 확정할 수 있어요.'}
                 </span>
               </>
             )}
@@ -427,7 +449,9 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
         description={
           openElectorate
             ? '확정하면 문항과 규칙, 전체 학생 수를 바꿀 수 없어요. 투표가 시작되면 로그인한 사람은 누구나 한 번 투표할 수 있어요.'
-            : '확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요.'
+            : threshold
+              ? '확정하면 문항과 규칙, 개표에 필요한 위원 수를 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요. 위원들이 각자 화면의 선거 공개키를 서로 견줘 모두 같다고 확인했을 때만 확정해 주세요.'
+              : '확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요.'
         }
         confirmLabel="확정하기"
         onCancel={() => setFreezing(false)}
@@ -440,7 +464,11 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
         open={discarding}
         tone="danger"
         title="이 초안을 파기할까요?"
-        description="문항과 설정, 지정한 개표 위원과 위원이 낸 공개키가 모두 지워지고 되살릴 수 없어요. 명단은 그대로 남아요."
+        description={
+          threshold
+            ? '문항과 설정, 지정한 개표 위원과 키 절차의 기록이 모두 지워지고 되살릴 수 없어요. 명단은 그대로 남아요.'
+            : '문항과 설정, 지정한 개표 위원과 위원이 낸 공개키가 모두 지워지고 되살릴 수 없어요. 명단은 그대로 남아요.'
+        }
         confirmLabel="초안 파기"
         confirmDisabled={!titleMatches(typedTitle, status.title)}
         onCancel={closeDiscard}

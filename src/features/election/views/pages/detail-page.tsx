@@ -29,6 +29,8 @@ import {
   isAbstain,
   isOpenBallot,
   isOpenElectorate,
+  isThreshold,
+  keyModeLine,
   lastExtension,
   materialsOf,
   methodLabel,
@@ -44,7 +46,7 @@ import {
   useTurnout,
 } from '@/features/election/viewmodels';
 
-import { MaterialLinks, OrgName, QueryState, QuorumMeter } from '../components';
+import { KeyFingerprint, MaterialLinks, OrgName, QueryState, QuorumMeter } from '../components';
 
 export function DetailPage({ id }: DetailPage.Props) {
   const navigate = useNavigate();
@@ -72,6 +74,8 @@ export function DetailPage({ id }: DetailPage.Props) {
   const extended = lastExtension(detail);
   const ended = endedNotice(status);
   const myChoices = mine.data?.choices ?? null;
+  // 개표 위원 키의 방식은 누가 보든 같은 문장으로 알린다
+  const modeLine = keyModeLine(detail.keyMode);
   const openElectorate = isOpenElectorate(detail);
 
   const start = () =>
@@ -134,6 +138,7 @@ export function DetailPage({ id }: DetailPage.Props) {
       <Card className={turnout ? 'mt-3 flex flex-col gap-4' : 'mt-5 flex flex-col gap-4'}>
         <InfoRow label="투표 기간">{formatPeriod(detail.opensAt, detail.closesAt)}</InfoRow>
         <InfoRow label="방식">{methodLabel(detail)}</InfoRow>
+        {modeLine && <InfoRow label="개표">{modeLine}</InfoRow>}
         {quorum !== null && <InfoRow label="개표 기준">투표율 {formatPct(quorum)} 이상</InfoRow>}
         {milestonesOf(detail.rules).length > 0 && (
           <InfoRow label="마일스톤">
@@ -211,6 +216,22 @@ export function DetailPage({ id }: DetailPage.Props) {
                   <MaterialLinks materials={materialsOf(detail, k, o)} />
                 </div>
               ))}
+
+            {isThreshold(detail.keyMode) && detail.publicKey && (
+              <section>
+                <h2 className="text-ink-2 m-0 mt-6 mb-2.5 text-[15px] font-semibold">
+                  선거 공개키
+                </h2>
+                <Card className="flex flex-col gap-3">
+                  <KeyFingerprint value={detail.publicKey} label="선거 공개키" />
+                  <span className="text-ink-2 text-[13px] leading-[18px]">
+                    표를 잠그는 데 쓰는 키예요. 개표 위원들이 함께 만들었고, 위원들은 각자 화면에
+                    보이는 값이 이것과 같은지 서로 견줘요. 이 선거는 정한 수의 위원이 모이면
+                    개표하는 방식을 쓰는데, 아직 외부 검토를 받지 않은 실험 기능이에요.
+                  </span>
+                </Card>
+              </section>
+            )}
           </Card>
         </section>
       ))}

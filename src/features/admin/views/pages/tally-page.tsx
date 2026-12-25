@@ -18,6 +18,7 @@ import {
 import { errorMessage } from '@/common/lib';
 import { cn, formatNumber, formatPct, maskStudentId } from '@/common/utils';
 import {
+  decryptionProgress,
   electionCan,
   useAdminStatus,
   useElectionAction,
@@ -38,6 +39,7 @@ import {
   milestonesOf,
   phaseOf,
   quorumPctOf,
+  shortHead,
   useElectionInfo,
   useParticipantSummary,
   useReleaseTally,
@@ -64,8 +66,15 @@ export function TallyPage({ id }: TallyPage.Props) {
   // 기명투표는 표를 암호화하지 않아서 개표 위원의 복호화 단계가 없다
   const openBallot = status?.ballotType === 'OPEN';
   const trustees = status?.trustees ?? [];
-  const submitted = trustees.filter((t) => t.decryptionSubmitted).length;
-  const allIn = openBallot || (trustees.length > 0 && submitted === trustees.length);
+  // 전원 방식은 위원 전원, 문턱 방식(실험 기능)은 정한 수의 부분 복호화가 모이면 집계할 수 있다
+  const progress = decryptionProgress({
+    trustees,
+    decryptionsRequired: status?.decryptionsRequired,
+    keyMode: status?.keyMode,
+  });
+  const { submitted, required, threshold } = progress;
+  const allIn = openBallot || progress.ready;
+  const missing = Math.max(0, required - submitted);
   const state = status?.status as ElectionStatus | undefined;
   const ended = state ? endedNotice(state) : null;
   const closed = !!state && phaseOf(state) !== 'open' && phaseOf(state) !== 'upcoming';
@@ -127,7 +136,9 @@ export function TallyPage({ id }: TallyPage.Props) {
       : [
           {
             title: '개표 위원의 부분 복호화',
-            desc: `위원 ${trustees.length}명 전원이 필요해요. 지금 ${submitted}명이 제출했어요.`,
+            desc: threshold
+              ? `위원 ${trustees.length}명 중 ${required}명이 필요해요. 지금 ${submitted}명이 제출했어요.`
+              : `위원 ${trustees.length}명 전원이 필요해요. 지금 ${submitted}명이 제출했어요.`,
             state: (!closed || !quorumMet || !released
               ? 'todo'
               : allIn
@@ -174,7 +185,7 @@ export function TallyPage({ id }: TallyPage.Props) {
                         ? '개표 기준을 확인해 주세요'
                         : allIn
                           ? '집계할 수 있어요'
-                          : `개표 위원 ${trustees.length - submitted}명이 더 필요해요`
+                          : `개표 위원 ${missing}명이 더 필요해요`
         }
         actions={
           <Link
@@ -491,12 +502,17 @@ export function TallyPage({ id }: TallyPage.Props) {
                 <div className="flex items-center justify-between gap-3">
                   <SectionTitle>개표 위원</SectionTitle>
                   <span className="text-ink-2 text-sm font-semibold">
-                    {submitted} / {trustees.length}
+                    {submitted} / {required}
+                    {threshold ? '명 필요' : ''}
                   </span>
                 </div>
                 <div
                   role="img"
-                  aria-label={`부분 복호화 ${trustees.length}개 중 ${submitted}개 제출됨`}
+                  aria-label={
+                    threshold
+                      ? `부분 복호화 ${required}개가 필요하고 ${submitted}개 제출됨`
+                      : `부분 복호화 ${trustees.length}개 중 ${submitted}개 제출됨`
+                  }
                   className="flex gap-1.5"
                 >
                   {trustees.map((t) => (
@@ -518,7 +534,11 @@ export function TallyPage({ id }: TallyPage.Props) {
                       {t.name}
                     </span>
                     <Pill tone={t.decryptionSubmitted ? 'positive' : 'neutral'}>
-                      {t.decryptionSubmitted ? '제출함' : '기다리는 중'}
+                      {t.decryptionSubmitted
+                        ? '제출함'
+                        : threshold && progress.ready
+                          ? '내지 않아도 돼요'
+                          : '기다리는 중'}
                     </Pill>
                   </div>
                 ))}
@@ -534,9 +554,20 @@ export function TallyPage({ id }: TallyPage.Props) {
                   </Link>
                 )}
                 <span className="text-ink-2 text-[13px] leading-[18px]">
-                  위원은 각자 개표 위원 화면에서 맡겨 둔 비밀키를 열어 제출해요. 한 명이라도 키를
-                  잃으면 개표할 수 없어요.
+                  {threshold
+                    ? `위원은 각자 개표 위원 화면에서 맡겨 둔 비밀을 열어 제출해요. 위원 ${trustees.length}명 중 아무나 ${required}명이 내면 개표할 수 있어요. 실험 기능이에요.`
+                    : '위원은 각자 개표 위원 화면에서 맡겨 둔 비밀키를 열어 제출해요. 한 명이라도 키를 잃으면 개표할 수 없어요.'}
                 </span>
+                {status?.closing && (
+                  <>
+                    <span className="text-sm font-semibold">마감 공고</span>
+                    <span className="text-ink-2 text-[13px] leading-[18px]">
+                      게시판 기록 {formatNumber(status.closing.entries)}건, 끝 값{' '}
+                      <span className="font-mono">{shortHead(status.closing.head)}</span>. 위원들이
+                      복호화하기 전에 각자 화면의 값과 견줄 수 있게 이 값을 공고해 주세요.
+                    </span>
+                  </>
+                )}
               </Card>
             </>
           )}

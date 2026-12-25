@@ -5,6 +5,7 @@ import { Link, type LinkProps } from '@tanstack/react-router';
 import { cn } from '@/common/utils';
 
 import { LogoMark } from '../../ui';
+import { PageMotion } from '../page-motion';
 
 const linkBase =
   'flex h-11 shrink-0 items-center rounded-[10px] px-3 text-[15px] whitespace-nowrap max-[760px]:h-10';
@@ -50,7 +51,7 @@ export function AdminShell({ items, footer, children }: AdminShell.Props) {
         )}
       </nav>
       <main className="box-border flex min-w-0 flex-1 flex-col gap-6 px-10 pt-10 pb-14 max-[760px]:gap-4 max-[760px]:px-4 max-[760px]:pt-5 max-[760px]:pb-10">
-        {children}
+        <PageMotion className="min-w-0 gap-6 max-[760px]:gap-4">{children}</PageMotion>
         {footer && (
           <div className="mt-auto flex flex-col gap-3 pt-6 min-[761px]:hidden">{footer}</div>
         )}
