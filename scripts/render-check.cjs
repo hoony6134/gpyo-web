@@ -23,7 +23,8 @@ const root = resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const noBuild = args.includes('--no-build');
 const out = resolve(args.find((a) => !a.startsWith('--')) ?? join(root, '.render-check'));
-const PORT = 4179;
+// 다른 점검과 겹치지 않게 포트를 바꿀 수 있다: RENDER_CHECK_PORT=4391 node scripts/render-check.cjs
+const PORT = Number(process.env.RENDER_CHECK_PORT) || 4179;
 const WEB = `http://localhost:${PORT}`;
 const API = 'https://api.gpyo.test/v1';
 const BOX_ORIGIN = 'https://box.gpyo.test';
@@ -376,6 +377,145 @@ async function fakeBackends() {
       ),
     ],
   };
+  // ── 개표 위원의 키 보관소 (gpyo-api 와 같은 규칙) ──
+  // 서버는 암호문과 잠금 수단의 공개 정보만 받는다. 여기서도 열어 보지 못한다.
+  const vault = { passkey: null, phrase: null, rows: [], puts: [], bodies: [] };
+  const vaultGens = () => ({
+    passkeyGen: vault.passkey ? vault.passkey.gen : 0,
+    phraseGen: vault.phrase ? vault.phrase.gen : 0,
+  });
+  const registeredKey = (e) =>
+    e.trusteeIndex !== null && e.keys.has(e.trusteeIndex)
+      ? e.election.trustees[e.trusteeIndex].h
+      : null;
+  const vaultView = () => ({
+    format: 'gpyo-key-vault/v1',
+    passkey: vault.passkey,
+    phrase: vault.phrase,
+    escrows: vault.rows.map((x) => {
+      const e = elections.get(x.electionId);
+      return {
+        electionId: x.electionId,
+        title: e.title,
+        status: e.status,
+        index: x.index,
+        h: x.h,
+        registered: registeredKey(e) === x.h,
+        passkey: !!x.passkey,
+        passkeyVerifiedAt: x.passkeyVerifiedAt,
+        phraseVerifiedAt: x.phraseVerifiedAt,
+        updatedAt: x.updatedAt,
+      };
+    }),
+  });
+  const vaultChanged = (expect) => {
+    const g = vaultGens();
+    return !expect || expect.passkeyGen !== g.passkeyGen || expect.phraseGen !== g.phraseGen
+      ? [409, { code: 'VAULT_CHANGED', message: '보관소가 다른 곳에서 바뀌었습니다.' }]
+      : null;
+  };
+  function vaultApi(method, path, body, query) {
+    let r;
+    if (!path.startsWith('/me/key-vault') && !/\/trustees\/me\/escrow/.test(path)) return null;
+    if (method !== 'GET') vault.bodies.push(JSON.stringify(body));
+    if (path === '/me/key-vault' && method === 'GET') return [200, vaultView()];
+    if (path === '/me/key-vault/escrows' && method === 'GET') return [200, vault.rows];
+    if (path === '/me/key-vault' && method === 'PUT') {
+      vault.puts.push(body);
+      const changed = vaultChanged(body.expect);
+      if (changed) return changed;
+      const hasPasskey = !!vault.passkey || !!body.passkey;
+      if ((!vault.phrase && !body.phrase) || hasPasskey !== !!body.phraseTag)
+        return [400, { code: 'PHRASE_TAG_REQUIRED', message: '요청 값이 올바르지 않습니다.' }];
+      const complete =
+        body.escrows.length === vault.rows.length &&
+        vault.rows.every((x) => {
+          const g = body.escrows.find((b) => b.electionId === x.electionId && b.h === x.h);
+          return g && !!g.passkey === !!body.passkey && !!g.phrase === !!body.phrase;
+        });
+      if (!complete)
+        return [422, { code: 'REWRAP_INCOMPLETE', message: '전부 다시 감싸서 내야 합니다.' }];
+      for (const x of vault.rows) {
+        const g = body.escrows.find((b) => b.electionId === x.electionId && b.h === x.h);
+        if (g.passkey) Object.assign(x, { passkey: g.passkey, passkeyVerifiedAt: null });
+        if (g.phrase) Object.assign(x, { phrase: g.phrase, phraseVerifiedAt: null });
+      }
+      const g = vaultGens();
+      if (body.passkey)
+        vault.passkey = { ...body.passkey, gen: g.passkeyGen + 1, setAt: NOW.toISOString() };
+      vault.phrase = {
+        publicKey: body.phrase ? body.phrase.publicKey : vault.phrase.publicKey,
+        gen: g.phraseGen + (body.phrase ? 1 : 0),
+        setAt: body.phrase ? NOW.toISOString() : vault.phrase.setAt,
+        tag: body.phraseTag ?? null,
+      };
+      return [200, vaultView()];
+    }
+    if ((r = path.match(/^\/elections\/([^/]+)\/trustees\/me\/escrow(\/verified)?$/))) {
+      const e = elections.get(r[1]);
+      if (!e) return notFound;
+      if (e.trusteeIndex === null)
+        return [403, { code: 'NOT_TRUSTEE', message: '이 선거의 개표 위원이 아닙니다.' }];
+      const mine = vault.rows.filter((x) => x.electionId === e.id);
+      const find = (h) => mine.find((x) => x.h === (h ?? registeredKey(e) ?? x.h));
+      const missing = [404, { code: 'ESCROW_NOT_FOUND', message: '맡겨 둔 키가 없습니다.' }];
+      if (r[2] && method === 'POST') {
+        const row = find(body.h);
+        if (!row) return missing;
+        row[body.factor === 'passkey' ? 'passkeyVerifiedAt' : 'phraseVerifiedAt'] =
+          NOW.toISOString();
+        return [200, row];
+      }
+      if (!r[2] && method === 'GET')
+        return find(query.get('h') ?? undefined)
+          ? [200, find(query.get('h') ?? undefined)]
+          : missing;
+      if (!r[2] && method === 'PUT') {
+        if (!vault.phrase)
+          return [409, { code: 'VAULT_NOT_SET', message: '먼저 키 보관을 준비해 주세요.' }];
+        const changed = vaultChanged(body.expect);
+        if (changed) return changed;
+        if (!!vault.passkey !== !!body.passkey || !body.phrase)
+          return [
+            400,
+            { code: 'WRAP_MISMATCH', message: '등록된 잠금 수단 전부로 감싸서 내야 합니다.' },
+          ];
+        if (e.status !== 'DRAFT') {
+          if (mine.length)
+            return [
+              409,
+              { code: 'ESCROW_READ_ONLY', message: '확정된 선거의 보관분은 바꿀 수 없습니다.' },
+            ];
+          if (registeredKey(e) !== body.h)
+            return [
+              409,
+              {
+                code: 'ESCROW_KEY_MISMATCH',
+                message: '이 선거에 등록된 공개키의 키만 맡길 수 있습니다.',
+              },
+            ];
+        }
+        const row = {
+          format: 'gpyo-trustee-escrow/v1',
+          electionId: e.id,
+          index: e.trusteeIndex,
+          h: body.h,
+          passkey: body.passkey ?? null,
+          phrase: body.phrase,
+          passkeyVerifiedAt: null,
+          phraseVerifiedAt: null,
+          updatedAt: NOW.toISOString(),
+        };
+        vault.rows = vault.rows.filter(
+          (x) => x.electionId !== e.id || (x.h !== body.h && x.h === registeredKey(e)),
+        );
+        vault.rows.push(row);
+        return [200, row];
+      }
+    }
+    return notFound;
+  }
+
   function requestsApi(method, path, body) {
     let r;
     if (path === '/eligibility-requests' && method === 'GET') return [200, requests.inbox];
@@ -839,6 +979,7 @@ async function fakeBackends() {
     if (m(/^\/groups\/g1\/versions\/\d+\/members/))
       return [200, { items: members, total: 1283, page: 1, pageSize: 50 }];
     if ((r = requestsApi(method, path, body))) return r;
+    if ((r = vaultApi(method, path, body, query))) return r;
     if ((r = m(/^\/elections\/([^/]+)\/trustees\/me\/key$/)) && method === 'POST') {
       const e = elections.get(r[1]);
       if (!e || e.trusteeIndex === null) return notFound;
@@ -851,6 +992,9 @@ async function fakeBackends() {
       if (!ok)
         return [400, { code: 'INVALID_KEY_PROOF', message: '공개키의 증명이 맞지 않습니다.' }];
       e.keys.add(e.trusteeIndex);
+      // 낸 공개키를 선거 정의에 넣고, 다른 키로 맡겨 둔 보관분은 지운다(gpyo-api 와 같다)
+      e.election.trustees[e.trusteeIndex] = { h: body.h, pok: body.pok };
+      vault.rows = vault.rows.filter((x) => x.electionId !== e.id || x.h === body.h);
       return [200, { index: e.trusteeIndex, keySubmitted: true }];
     }
     if ((r = m(/^\/elections\/([^/]+)(\/[a-z]+)?$/))) {
@@ -1016,6 +1160,17 @@ async function fakeBackends() {
     if (r[2] === 'decryptions' && method === 'POST') {
       if (e.decrypted.has(body.trustee))
         return [409, { code: 'ALREADY_SUBMITTED', message: '이미 제출했습니다.' }];
+      // 낸 몫이 진짜인지 본다: 나머지 위원의 몫을 채워 합계를 조립해 보면 증명이 틀린 몫은 걸린다
+      try {
+        C.assembleTally(
+          e.board,
+          e.trustees.map((t, i) =>
+            i === body.trustee ? body.shares : C.trusteeDecrypt(e.board, i, t.x),
+          ),
+        );
+      } catch (err) {
+        return [400, { code: 'BAD_PROOF', message: String(err.message ?? err) }];
+      }
       e.decrypted.add(body.trustee);
       const d = decryptions();
       return [201, { status: e.status, ...d }];
@@ -1104,6 +1259,15 @@ async function fakeBackends() {
     }),
     closed,
     g,
+    vault,
+    make,
+    /** 개표 위원 화면의 점검을 처음 상태로 되돌린다 */
+    resetTrustee() {
+      Object.assign(vault, { passkey: null, phrase: null, rows: [], puts: [], bodies: [] });
+      elections.get('e-i16').keys = new Set([0]);
+      elections.delete('e-j16');
+      closed.decrypted = new Set([0]);
+    },
   };
 }
 
@@ -1383,39 +1547,317 @@ async function fakeBackends() {
     await page.evaluate(() => localStorage.removeItem('gpyo.token.e-rule'));
     backends.elections.get('e-rule').issued.delete(SESSION.token);
 
-    // 개표 위원: 홈에서 들어가, 초안에서는 키를 만들어 내고 마감 뒤에는 비밀키 파일로 부분 복호화
+    // 개표 위원: 홈에 위원으로 맡은 선거가 보인다. 화면 자체는 아래 "개표 위원" 블록에서 본다
     await go(page, '/');
     await page.getByRole('heading', { name: '개표 위원' }).waitFor();
     await shot(page, 'trustee-00-home');
-    await page.getByRole('link', { name: /제16대 I하우스장 선거/ }).click();
-    await page.getByText('2번 위원').waitFor();
-    await page.getByRole('button', { name: '키 만들기' }).click();
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: '비밀키 파일 저장' }).click(),
-    ]);
-    if (download.suggestedFilename() !== 'gpyo-trustee-key-e-i16-1.json')
-      problems.push(`[trustee] 비밀키 파일 이름: ${download.suggestedFilename()}`);
-    await shot(page, 'trustee-01-keygen');
-    await page.getByRole('button', { name: '공개키 제출' }).click();
-    await page.getByText('공개키를 냈어요. 비밀키 파일은').waitFor();
-    await shot(page, 'trustee-02-key-submitted');
-    if (!backends.elections.get('e-i16').keys.has(1))
-      problems.push('[trustee] 공개키가 서버에 들어가지 않았어요');
-
-    await go(page, '/elections/e-t16/trustee');
-    await page.getByText('3번 위원').waitFor();
-    await page.getByText('아직 내지 않았어요').waitFor();
-    await shot(page, 'trustee-03-closed');
-    await page.getByLabel('비밀키 파일').setInputFiles({
-      name: 'key.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(backends.trusteeKey(backends.closed, 2))),
-    });
-    await page.getByText('합계에 대한 내 몫을 냈어요').waitFor({ timeout: 120000 });
-    await shot(page, 'trustee-04-decrypted');
     await context.close();
   }
+
+  // ── 개표 위원: 키 보관소 (패스키 + 복구 문구) ──
+  // Chromium 의 가상 인증기(CDP WebAuthn)로 진짜 WebAuthn 을 돈다. hasPrf 를 끄면 PRF 없는 기기가 된다.
+  async function virtualAuthenticator(context, page, hasPrf) {
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('WebAuthn.enable');
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        ctap2Version: 'ctap2_1',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+        hasPrf,
+      },
+    });
+    return {
+      credentials: async () =>
+        (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials,
+      /** 기기를 잃어버린 것처럼 패스키를 없앤다 */
+      clear: () => cdp.send('WebAuthn.clearCredentials', { authenticatorId }),
+    };
+  }
+  async function trusteeFlow(width, height, hasPrf) {
+    const tag = `trustee-${width}-${hasPrf ? 'passkey' : 'phrase-only'}`;
+    const bad = (msg) => problems.push(`[${tag}] ${msg}`);
+    backends.resetTrustee();
+    const v = backends.vault;
+    const draft = backends.elections.get('e-i16');
+    const { context, page } = await open({ width, height });
+    const auth = await virtualAuthenticator(context, page, hasPrf);
+    // 저장소에 비밀이 남지 않는지 끝에서 본다
+    const storageDump = () =>
+      page.evaluate(async () => {
+        const dbs = indexedDB.databases ? await indexedDB.databases() : [];
+        return JSON.stringify([{ ...localStorage }, { ...sessionStorage }, dbs.map((d) => d.name)]);
+      });
+    const fillPhrase = async (words) => {
+      await page.getByLabel('복구 문구', { exact: true }).fill(words.join(' '));
+    };
+    /** 보여 준 문구를 읽고, 적었다고 한 뒤, 물어보는 낱말을 채운다 */
+    const writeDown = async (shotName) => {
+      const list = page.getByRole('list', { name: '복구 문구 낱말' });
+      await list.waitFor();
+      const words = await list.locator('li span:last-child').allTextContents();
+      if (words.length !== 24) bad(`복구 문구가 ${words.length}낱말이에요`);
+      if (shotName) await shot(page, `${tag}-${shotName}`);
+      await page.getByRole('button', { name: '종이에 적었어요' }).click();
+      await page.getByRole('dialog', { name: '복구 문구를 다 적었나요?' }).waitFor();
+      if (shotName) await shot(page, `${tag}-${shotName}-dialog`, { full: false });
+      await page.getByRole('button', { name: '다 적었어요' }).click();
+      const asked = await page.getByLabel(/번째 낱말$/).all();
+      if (asked.length !== 4) bad(`확인할 낱말 칸이 ${asked.length}개예요`);
+      const labels = await page.locator('label span', { hasText: /번째 낱말$/ }).allTextContents();
+      const positions = labels.map((t) => Number(t.match(/\d+/)[0]) - 1);
+      return { words, positions, asked };
+    };
+
+    // 1. 처음 준비: 복구 문구를 적고, 몇 낱말을 다시 쓰고, 패스키를 만든다
+    await go(page, '/elections/e-i16/trustee');
+    await page.getByText('2번 위원').waitFor();
+    await page.getByRole('button', { name: '키 보관 준비하기' }).waitFor();
+    await page.getByText('먼저 위에서 키 보관을 준비해 주세요.').waitFor();
+    await shot(page, `${tag}-01-intro`);
+    await page.getByRole('button', { name: '키 보관 준비하기' }).click();
+    const first = await writeDown('02-phrase');
+    // 틀린 낱말은 받지 않는다
+    for (const [i, input] of first.asked.entries())
+      await input.fill(i === 0 ? '지스트' : first.words[first.positions[i]]);
+    await page.getByRole('button', { name: '확인하고 패스키 만들기' }).click();
+    await page.getByText(`${first.positions[0] + 1}번째 낱말이 달라요`).waitFor();
+    await shot(page, `${tag}-03-confirm-wrong`);
+    if (v.phrase) bad('낱말이 틀렸는데 보관소가 만들어졌어요');
+    await first.asked[0].fill(first.words[first.positions[0]]);
+    await page.getByRole('button', { name: '확인하고 패스키 만들기' }).click();
+    await page
+      .getByText(hasPrf ? '패스키와 복구 문구를 등록했어요.' : '복구 문구만 등록했어요')
+      .waitFor();
+    await shot(page, `${tag}-04-ready`);
+    if (hasPrf !== !!v.passkey) bad(`패스키 등록 여부가 달라요: ${JSON.stringify(v.passkey)}`);
+    if (hasPrf !== !!v.phrase.tag) bad('복구 문구 공개키의 인증값이 패스키 유무와 맞지 않아요');
+    if (hasPrf && (await auth.credentials()).length !== 1) bad('패스키가 하나가 아니에요');
+
+    // 2. 키 만들기: 맡기고, 되받아 풀어 보고, 공개키를 낸다. 방금 확인했으므로 다시 묻지 않는다
+    await page.getByRole('button', { name: '키 만들고 제출', exact: true }).click();
+    await page.getByText('공개키를 냈어요. 비밀키는 보관소에 맡겨 두었고').waitFor();
+    await page.getByText('맡겨 둠').waitFor();
+    await shot(page, `${tag}-05-key-submitted`);
+    if (!draft.keys.has(1)) bad('공개키가 서버에 들어가지 않았어요');
+    const row = v.rows.find((x) => x.electionId === 'e-i16');
+    if (!row || row.h !== draft.election.trustees[1].h)
+      bad('보관분이 등록된 공개키의 것이 아니에요');
+    if (!!row?.passkey !== hasPrf || !row?.phrase)
+      bad('보관분이 등록된 수단 전부로 감싸져 있지 않아요');
+    if (!(hasPrf ? row?.passkeyVerifiedAt : row?.phraseVerifiedAt))
+      bad('맡긴 뒤 되받아 풀어 본 기록이 없어요');
+    // 권하지 않는 덤: 파일로도 내려받기 (예전 형식 그대로)
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: '파일로도 내려받기' }).click(),
+    ]);
+    if (download.suggestedFilename() !== 'gpyo-trustee-key-e-i16-1.json')
+      bad(`비밀키 파일 이름: ${download.suggestedFilename()}`);
+    const fileKey = JSON.parse(require('node:fs').readFileSync(await download.path(), 'utf8'));
+    // 서버로 간 것 어디에도 비밀키와 복구 문구가 없다
+    const sent = v.bodies.join('\n');
+    if (sent.includes(fileKey.x)) bad('비밀키가 서버로 갔어요');
+    if (first.words.some((w) => sent.includes(w))) bad('복구 문구의 낱말이 서버로 갔어요');
+    const stored = await storageDump();
+    if (stored.includes(fileKey.x) || first.words.filter((w) => stored.includes(w)).length > 2)
+      bad('비밀키나 복구 문구가 브라우저 저장소에 남았어요');
+
+    // 3. 보관 확인: 새로 연 화면에서 실제로 풀어 본다
+    await page.reload();
+    await page.getByText('맡겨 둠').waitFor();
+    await page.getByRole('button', { name: '보관 확인' }).click();
+    if (hasPrf) {
+      await shot(page, `${tag}-06-check`);
+      await page.getByRole('button', { name: '패스키로 확인' }).click();
+      await page.getByText('패스키로 열어 보니 등록된 공개키와 맞아요.').waitFor();
+    } else if (await page.getByRole('button', { name: '패스키로 확인' }).count())
+      bad('패스키가 없는 계정에 패스키 버튼이 보여요');
+    await page.getByRole('button', { name: '복구 문구로 확인' }).click();
+    // 낱말이 모자라거나 목록에 없는 낱말이 있으면 버튼이 눌리지 않는다
+    await fillPhrase([...first.words.slice(0, 22), '지스트']);
+    await page
+      .getByText('낱말 23개를 썼어요. 모두 24개예요. 23번째 낱말은 목록에 없어요.')
+      .waitFor();
+    if (await page.getByRole('button', { name: '복구 문구로 확인' }).isEnabled())
+      bad('낱말이 모자란데 확인 버튼이 눌려요');
+    await fillPhrase(first.words);
+    await shot(page, `${tag}-07-check-phrase`);
+    await page.getByRole('button', { name: '복구 문구로 확인' }).click();
+    await page.getByText('복구 문구로 열어 보니 등록된 공개키와 맞아요.').waitFor();
+    await shot(page, `${tag}-08-checked`);
+    if (!row.phraseVerifiedAt) bad('복구 문구로 확인한 기록이 없어요');
+
+    // 4. 두 번째 선거: 같은 패스키(같은 문구)로 맡긴다. 패스키를 새로 만들지 않는다
+    await backends.make(
+      'e-j16',
+      '제16대 J하우스장 선거',
+      'DRAFT',
+      draft.opensAt,
+      draft.closesAt,
+      ['도라지', '기권'],
+      {
+        trusteeIndex: 0,
+        keys: new Set([1, 2]),
+        electorate: 120,
+      },
+    );
+    await go(page, '/elections/e-j16/trustee');
+    await page.getByText('1번 위원').waitFor();
+    if (hasPrf) await page.getByRole('button', { name: '패스키로 키 만들고 제출' }).click();
+    else {
+      await page.getByRole('button', { name: '복구 문구로 키 만들고 제출' }).click();
+      await fillPhrase(first.words);
+      await page.getByRole('button', { name: '복구 문구로 키 만들고 제출' }).click();
+    }
+    await page.getByText('공개키를 냈어요. 비밀키는 보관소에 맡겨 두었고').waitFor();
+    await shot(page, `${tag}-09-second-election`);
+    if (v.rows.length !== 2) bad(`보관분이 ${v.rows.length}개예요 (2개여야 해요)`);
+    if (hasPrf && ((await auth.credentials()).length !== 1 || v.passkey.gen !== 1))
+      bad('두 번째 선거에서 패스키가 새로 만들어졌어요');
+
+    // 5. 마감된 선거: 파일로 보관하던 키를 보관소로 옮기고, 보관소에서 꺼내 부분 복호화를 낸다
+    const closedKey = backends.trusteeKey(backends.closed, 2);
+    const submitShare = async (via) => {
+      await page.reload();
+      await page.getByText('3번 위원').waitFor();
+      await page.getByText('맡겨 둠').waitFor();
+      if (via === 'passkey') await page.getByRole('button', { name: '패스키로 열고 제출' }).click();
+      else {
+        await page.getByRole('button', { name: '복구 문구로 열고 제출' }).click();
+        await fillPhrase(first.words);
+        await page.getByRole('button', { name: '복구 문구로 열고 제출' }).click();
+      }
+      await page.getByText('합계에 대한 내 몫을 냈어요').waitFor({ timeout: 120000 });
+      if (!backends.closed.decrypted.has(2)) bad(`${via}: 내 몫이 투표함에 들어가지 않았어요`);
+    };
+    await go(page, '/elections/e-t16/trustee');
+    await page.getByText('3번 위원').waitFor();
+    await page.getByRole('button', { name: '비밀키 파일 맡기기' }).waitFor();
+    await shot(page, `${tag}-10-closed-file-only`);
+    await page.getByLabel('맡길 비밀키 파일').setInputFiles({
+      name: 'key.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(closedKey)),
+    });
+    if (hasPrf) await page.getByRole('button', { name: '패스키로 맡기기' }).click();
+    else {
+      await page.getByRole('button', { name: '복구 문구로 맡기기' }).click();
+      await fillPhrase(first.words);
+      await page.getByRole('button', { name: '복구 문구로 맡기기' }).click();
+    }
+    await page.getByText('맡겨 둠').waitFor();
+    if (v.bodies.join('\n').includes(closedKey.x)) bad('옮긴 비밀키가 서버로 갔어요');
+    await page.reload();
+    await page.getByText('맡겨 둠').waitFor();
+    await shot(page, `${tag}-11-closed`);
+    if (hasPrf) {
+      await submitShare('passkey');
+      await shot(page, `${tag}-12-decrypted-passkey`);
+      backends.closed.decrypted = new Set([0]);
+    }
+    await submitShare('phrase');
+    await shot(page, `${tag}-13-decrypted-phrase`);
+    // 예전 방식(파일)도 그대로 된다
+    backends.closed.decrypted = new Set([0]);
+    await page.reload();
+    await page.getByRole('button', { name: '비밀키 파일로 제출' }).waitFor();
+    await page.getByLabel('비밀키 파일', { exact: true }).setInputFiles({
+      name: 'key.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(closedKey)),
+    });
+    await page.getByText('합계에 대한 내 몫을 냈어요').waitFor({ timeout: 120000 });
+    backends.closed.decrypted = new Set([0]);
+
+    // 6. 복구 문구 바꾸기: 가진 키 셋을 모두 새 문구로 다시 감싼다
+    const before = JSON.parse(JSON.stringify(v.rows));
+    await page.reload();
+    await page.getByRole('button', { name: '복구 문구 바꾸기' }).click();
+    await page.getByRole('dialog', { name: '복구 문구를 바꿀까요?' }).waitFor();
+    await shot(page, `${tag}-14-phrase-change-dialog`, { full: false });
+    await page.getByRole('button', { name: '계속' }).click();
+    const second = await writeDown(null);
+    for (const [i, input] of second.asked.entries())
+      await input.fill(second.words[second.positions[i]]);
+    if (!hasPrf) await page.getByLabel(/^지금 쓰는 복구 문구/).fill(first.words.join(' '));
+    await shot(page, `${tag}-15-phrase-change`);
+    await page.getByRole('button', { name: '확인하고 복구 문구 바꾸기' }).click();
+    await page
+      .getByText('복구 문구를 바꾸고, 맡겨 둔 키를 모두 새 문구로 다시 잠갔어요.')
+      .waitFor();
+    await shot(page, `${tag}-16-phrase-changed`);
+    if (v.phrase.gen !== 2) bad('복구 문구의 세대가 오르지 않았어요');
+    if (v.rows.length !== 3 || v.rows.some((x, i) => x.phrase.ct === before[i].phrase.ct))
+      bad('복구 문구를 바꿨는데 다시 감싸지 않은 보관분이 있어요');
+    if (v.puts.at(-1).escrows.length !== 3) bad('한 번의 요청에 보관분 셋이 다 들어 있지 않아요');
+    // 옛 문구로는 더 열리지 않고, 새 문구로 열린다
+    await page.reload();
+    await page.getByRole('button', { name: '보관 확인' }).click();
+    await page.getByRole('button', { name: '복구 문구로 확인' }).click();
+    await fillPhrase(first.words);
+    await page.getByRole('button', { name: '복구 문구로 확인' }).click();
+    await page.getByText('이 계정의 복구 문구가 아니에요').waitFor();
+    await fillPhrase(second.words);
+    await page.getByRole('button', { name: '복구 문구로 확인' }).click();
+    await page.getByText('복구 문구로 열어 보니 등록된 공개키와 맞아요.').waitFor();
+
+    if (hasPrf) {
+      // 7. 기기를 잃어버렸다: 패스키가 없어졌으므로 복구 문구로 확인하고 새 패스키를 만든다
+      await auth.clear();
+      const oldId = v.passkey.credentialId;
+      const wraps = v.rows.map((x) => x.passkey.ct);
+      await page.reload();
+      await page.getByRole('button', { name: '패스키 바꾸기' }).click();
+      await page.getByRole('dialog', { name: '패스키를 바꿀까요?' }).waitFor();
+      await shot(page, `${tag}-17-passkey-change-dialog`, { full: false });
+      await page.getByRole('button', { name: '계속' }).click();
+      await page.getByRole('button', { name: '복구 문구로 확인하고 패스키 바꾸기' }).click();
+      await fillPhrase(second.words);
+      await shot(page, `${tag}-18-passkey-change`);
+      await page.getByRole('button', { name: '복구 문구로 확인하고 패스키 바꾸기' }).click();
+      await page
+        .getByText('새 패스키를 등록하고, 맡겨 둔 키를 모두 새 패스키로 다시 잠갔어요.')
+        .waitFor();
+      await shot(page, `${tag}-19-passkey-changed`);
+      if (v.passkey.gen !== 2 || v.passkey.credentialId === oldId) bad('패스키가 바뀌지 않았어요');
+      if (v.rows.some((x, i) => x.passkey.ct === wraps[i]))
+        bad('패스키를 바꿨는데 다시 감싸지 않은 보관분이 있어요');
+      if ((await auth.credentials()).length !== 1) bad('패스키가 하나가 아니에요');
+      // 새 패스키로 마감된 선거의 몫을 낸다
+      await submitShare('passkey');
+    } else {
+      // 7. PRF 가 없는 기기에서는 패스키를 더할 수 없다. 바뀌는 것도 없다
+      await page.reload();
+      await page.getByRole('button', { name: '패스키 만들기' }).click();
+      await page.getByRole('button', { name: '계속' }).click();
+      await page.getByRole('button', { name: '복구 문구로 확인하고 패스키 만들기' }).click();
+      await fillPhrase(second.words);
+      await page.getByRole('button', { name: '복구 문구로 확인하고 패스키 만들기' }).click();
+      await page
+        .getByText('이 기기에서는 패스키로 키를 보관할 수 없어요. 바뀐 것은 없어요.')
+        .waitFor();
+      await shot(page, `${tag}-17-passkey-unavailable`);
+      if (v.passkey) bad('PRF 가 없는데 패스키가 등록됐어요');
+    }
+    const end = await storageDump();
+    if ([fileKey.x, closedKey.x].some((x) => end.includes(x)))
+      bad('비밀키가 브라우저 저장소에 남았어요');
+    await context.close();
+    console.log(`${tag}: ok`);
+  }
+  for (const hasPrf of [true, false]) {
+    await trusteeFlow(390, 844, hasPrf);
+    await trusteeFlow(1280, 1040, hasPrf);
+  }
+  // 뒤의 관리자 화면 점검이 기대하는 상태로 둔다: I하우스는 내 공개키까지, T하우스는 내 몫까지 낸 상태
+  backends.resetTrustee();
+  backends.elections.get('e-i16').keys.add(1);
+  backends.closed.decrypted.add(2);
 
   // ── 투표자, 넓은 화면 (1280): 선거 안내와 투표 화면의 참고 자료 ──
   {

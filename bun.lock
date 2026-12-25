@@ -5,6 +5,7 @@
     "": {
       "name": "gpyo-web",
       "dependencies": {
+        "@noble/curves": "2.5.2",
         "@tailwindcss/vite": "^4.1.18",
         "@tanstack/react-query": "latest",
         "@tanstack/react-router": "latest",

@@ -111,6 +111,7 @@ These are not style preferences; breaking one breaks ballot secrecy or verifiabi
 - **Do not reimplement crypto.** Use `gpyo-crypto` (`src/features/election/models/vote.ts`, `board.ts`).
 - **Requests to gpyo-box carry no identity**: no `Authorization` header, no cookies, no referrer (`box-client.ts`). Requests to gpyo-api carry the session as a Bearer token, never cookies.
 - **Storage**: per election, only the token and its signature (and later the receipt) go to `localStorage`. The blinding inverse and the ballot opening stay in memory.
+- **Trustee keys**: the private key, the passkey PRF output and the recovery phrase stay in memory only — never `localStorage`, `sessionStorage`, IndexedDB or logs. Only ciphertext wrapped in the browser goes to gpyo-api (`src/features/trustee/models/escrow.ts`); one passkey and one recovery phrase per account, never one per election.
 - **Service worker** (`src/sw.ts`) caches same-origin static files only. It must never handle API or ballot box requests.
 - **Copy**: Korean 해요체, short. Say "검증 코드", not "영수증 코드". The fixture user is "김지스트".
 - The API contract is hand-typed in each feature's `models/types.ts`; `bun run gen:api` is optional and skipped when `SWAGGER_URL` is unset.
