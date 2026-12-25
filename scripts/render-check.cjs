@@ -86,7 +86,8 @@ async function fakeBackends() {
     const election = {
       id,
       title,
-      contests: [{ title: extra.question ?? '', options }],
+      // extra.contests 를 주면 그대로 쓴다(순위 선택 문항처럼 설정이 붙는 선거)
+      contests: extra.contests ?? [{ title: extra.question ?? '', options }],
       issuerKey: { n: issuer.n.toString(16), e: issuer.e.toString(16) },
       trustees: trustees.map((t) => t.pub),
       allowRevote: false,
@@ -139,8 +140,9 @@ async function fakeBackends() {
     });
     return [200, { receipt, revision: 0, chainHash }];
   };
-  /** 유권자 한 명이 끝까지 투표한 것처럼 표를 넣는다 */
-  const castAs = (e, choice) => {
+  /** 유권자 한 명이 끝까지 투표한 것처럼 표를 넣는다. choices 는 문항별 선택(순위 선택이면 순위 배열) */
+  const castAs = (e, choice) => castAll(e, [choice]);
+  const castAll = (e, choices) => {
     const token = C.newToken();
     const msg = C.tokenMessage(e.id, token);
     const pk = C.issuerKey(e.election);
@@ -149,7 +151,7 @@ async function fakeBackends() {
     return accept(e, {
       token,
       signature,
-      ballot: C.castVote(e.election, token, [choice]).ballot,
+      ballot: C.castVote(e.election, token, choices).ballot,
     })[1].receipt;
   };
 
@@ -230,6 +232,127 @@ async function fakeBackends() {
     keys: new Set([0]),
     electorate: 274,
   });
+  // ── 순위 선택 ──
+  const rankedContest = (title, options, more = {}) => ({
+    title,
+    options,
+    type: 'ranked',
+    depth: 2,
+    allowBlank: true,
+    denominator: 'continuing',
+    tieBreak: 'stop',
+    ...more,
+  });
+  const slate = ['김하늘', '박바다', '이산들', '최구름'];
+  // 진행 중: 후보 4명, 기권 허용, 후보마다 참고 자료
+  const sc40 = await make('e-sc40', '제40대 총학생회장단 선거', 'OPEN', iso(-5), iso(31), slate, {
+    contests: [rankedContest('총학생회장단으로 누구를 뽑으시겠어요?', slate)],
+    types: ['RANKED'],
+    electorate: 1283,
+    votedBase: 402,
+    materials: slate.map((name, i) => [
+      { kind: 'POLICY', title: `${name} 정책자료집`, url: `${MATERIALS}/sc40/${i}/policy.pdf` },
+    ]),
+  });
+  const decryptAll = (e) => {
+    e.board.tally = C.assembleTally(
+      e.board,
+      e.trustees.map((t, i) => C.trusteeDecrypt(e.board, i, t.x)),
+    );
+    e.decrypted = new Set([0, 1, 2]);
+  };
+  // 공표됨: 3단계 만에 당선자가 나온다. 게시판은 다섯 건씩 나눠 준다.
+  const sc39 = await make(
+    'e-sc39',
+    '제39대 총학생회장단 선거',
+    'PUBLISHED',
+    iso(-9000),
+    iso(-8988),
+    slate,
+    {
+      contests: [rankedContest('총학생회장단', slate)],
+      types: ['RANKED'],
+      electorate: 30,
+      turnoutVisibility: 'PUBLIC',
+      pageSize: 5,
+    },
+  );
+  const sc39Ballots = [
+    [0, 1],
+    [0, 2],
+    [0],
+    [0, 3],
+    [1, 0],
+    [1, 2],
+    [1],
+    [2, 1],
+    [2, 1],
+    [2, 3],
+    [3, 1],
+    [],
+  ];
+  for (const b of sc39Ballots) castAll(sc39, [b]);
+  sc39.issued = new Set(sc39Ballots.map((_, i) => `sc39-${i}`));
+  decryptAll(sc39);
+  // 개표는 했지만 공표 전: 가장 적은 표가 같아 선거관리 기구의 결정이 필요하다
+  const trio = ['김하늘', '박바다', '이산들'];
+  const cl7 = await make(
+    'e-cl7',
+    '제7대 동아리연합회장 선거',
+    'TALLIED',
+    iso(-60),
+    iso(-48),
+    trio,
+    {
+      contests: [rankedContest('동아리연합회장', trio, { allowBlank: false })],
+      types: ['RANKED'],
+      electorate: 8,
+      tieOrder: null,
+    },
+  );
+  const cl7Ballots = [
+    [0, 1],
+    [0, 2],
+    [1, 0],
+    [2, 1],
+  ];
+  for (const b of cl7Ballots) castAll(cl7, [b]);
+  cl7.issued = new Set(cl7Ballots.map((_, i) => `cl7-${i}`));
+  decryptAll(cl7);
+  /** gpyo-api 가 결과에 싣는 문항별 요약. 순위 선택 문항에는 단계별 결과와 동률을 푼 순서가 붙는다 */
+  const outcomeContests = (e) =>
+    e.board.tally.counts.map((row, k) => {
+      const c = e.election.contests[k];
+      const total = row.reduce((a, b) => a + b, 0);
+      if (c.type === 'ranked') {
+        const out = C.rankedOutcome(c, row, e.tieOrder ? { order: e.tieOrder } : {});
+        return {
+          title: c.title,
+          type: 'ranked',
+          total,
+          leading: out.status === 'elected' ? [out.winner] : out.tied,
+          tie: out.status === 'tie',
+          margin: 0,
+          ranked: {
+            ...out,
+            tuples: C.contestShape(c).tuples,
+            denominator: c.denominator,
+            tieBreak: c.tieBreak,
+            order: e.tieOrder ?? null,
+          },
+        };
+      }
+      const sorted = [...row].sort((a, b) => b - a);
+      const leading = row.flatMap((n, i) => (n === sorted[0] ? [i] : []));
+      return {
+        title: c.title,
+        total,
+        leading,
+        tie: leading.length > 1,
+        margin: sorted[0] - (sorted[1] ?? 0),
+      };
+    });
+
   const picks = [...Array(41).fill(0), ...Array(24).fill(1), ...Array(3).fill(2)];
   const c15Receipts = picks.map((p) => castAs(c15, p));
   c15.issued = new Set(picks.map((_, i) => `past-${i}`));
@@ -244,6 +367,12 @@ async function fakeBackends() {
   closed.decrypted = new Set([0]);
 
   const materialsOf = (e, i) => e.materials[i] ?? [];
+  const rankedSettings = (c) => ({
+    depth: c.depth,
+    allowBlank: c.allowBlank,
+    denominator: c.denominator,
+    tieBreak: c.tieBreak,
+  });
   const voted = (e) => e.votedBase + e.issued.size;
   // 선거를 연 단체. 대부분 확인된 단체이고, 하나는 확인 전이다.
   const orgOf = (e) =>
@@ -861,10 +990,31 @@ async function fakeBackends() {
       e.keys.add(e.trusteeIndex);
       return [200, { index: e.trusteeIndex, keySubmitted: true }];
     }
+    if ((r = m(/^\/elections\/([^/]+)\/tally\/tie-break$/)) && method === 'POST') {
+      const e = elections.get(r[1]);
+      if (!e || e.status !== 'TALLIED') return notFound;
+      e.tieOrder = body.order;
+      return [200, { id: e.id, status: e.status, contest: outcomeContests(e)[body.contest] }];
+    }
     if ((r = m(/^\/elections\/([^/]+)(\/[a-z]+)?$/))) {
       const e = elections.get(r[1]);
       if (!e) return notFound;
       const sub = r[2] ?? '';
+      if (sub === '/tally' && method === 'GET') {
+        if (!e.board.tally || (e.status !== 'TALLIED' && e.status !== 'PUBLISHED')) return notFound;
+        return [
+          200,
+          {
+            counts: e.board.tally.counts,
+            outcome: { contests: outcomeContests(e) },
+            electorate: e.electorate,
+            issued: e.issued.size,
+            ballots: e.board.entries.length,
+            boardHeadHash: e.board.entries[e.board.entries.length - 1].chainHash,
+            publishedAt: null,
+          },
+        ];
+      }
       if (sub === '' && method === 'GET')
         return [
           200,
@@ -874,9 +1024,10 @@ async function fakeBackends() {
             org: orgOf(e),
             // 확정 전에는 발급 키와 위원 키가 정해지지 않아 선거 정의가 없다
             election: e.status === 'DRAFT' ? null : e.election,
-            contests: e.election.contests.map((c) => ({
+            contests: e.election.contests.map((c, k) => ({
               title: c.title,
-              type: 'SINGLE',
+              type: e.types?.[k] ?? 'SINGLE',
+              ...(c.type === 'ranked' ? { ranked: rankedSettings(c) } : {}),
               options: c.options.map((label, i) => ({
                 label,
                 number: label === '기권' ? null : i + 1,
@@ -919,17 +1070,7 @@ async function fakeBackends() {
             outcome: {
               turnoutPct: pct,
               quorum: { quorumPct: 33, quorumMet: pct >= 33 },
-              contests: counts.map((row, k) => {
-                const sorted = [...row].sort((a, b) => b - a);
-                const leading = row.flatMap((c, i) => (c === sorted[0] ? [i] : []));
-                return {
-                  title: e.election.contests[k].title,
-                  total: row.reduce((a, b) => a + b, 0),
-                  leading,
-                  tie: leading.length > 1,
-                  margin: sorted[0] - (sorted[1] ?? 0),
-                };
-              }),
+              contests: outcomeContests(e),
             },
             electorate: e.electorate,
             issued: e.issued.size,
@@ -951,9 +1092,10 @@ async function fakeBackends() {
             status: e.status,
             opensAt: e.opensAt,
             closesAt: e.closesAt,
-            contests: e.election.contests.map((c) => ({
+            contests: e.election.contests.map((c, k) => ({
               title: c.title,
-              type: 'SINGLE',
+              type: e.types?.[k] ?? 'SINGLE',
+              ...(c.type === 'ranked' ? { ranked: rankedSettings(c) } : {}),
               winRule: null,
               options: c.options.map((label, i) => ({
                 label,
@@ -987,7 +1129,7 @@ async function fakeBackends() {
     }
     return notFound;
   }
-  function box(method, path, headers, body) {
+  function box(method, path, headers, body, query) {
     const r = path.match(
       /^\/elections\/([^/]+)(?:\/(ballots|board|receipts|decryptions)(?:\/([0-9a-f]+))?)?$/,
     );
@@ -1016,7 +1158,21 @@ async function fakeBackends() {
       ];
     }
     if (r[2] === 'ballots' && method === 'POST') return accept(e, body);
-    if (r[2] === 'board') return [200, e.board];
+    if (r[2] === 'board') {
+      // gpyo-box 와 같게: from 을 주면 그 기록부터 한 쪽만, 안 주면 전체
+      if (!query.has('from')) return [200, e.board];
+      const from = Number(query.get('from'));
+      const entries = e.board.entries.slice(from, from + (e.pageSize ?? 1000));
+      const next = from + entries.length < e.board.entries.length ? from + entries.length : null;
+      return [
+        200,
+        {
+          ...e.board,
+          entries,
+          page: { from, next, count: e.board.entries.length, chainHash: '' },
+        },
+      ];
+    }
     if (r[2] === 'receipts') {
       const index = e.board.entries.findIndex((x) => x.receipt === r[3]);
       return [200, index < 0 ? { found: false } : { found: true, index }];
@@ -1114,6 +1270,8 @@ async function fakeBackends() {
     closed,
     g,
     roster,
+    sc40,
+    cl7,
   };
 }
 
@@ -1157,8 +1315,22 @@ async function fakeBackends() {
         (s) => sessionStorage.setItem('gpyo.session', JSON.stringify(s)),
         SESSION,
       );
+    // 화면에 찍히는 날짜가 늘 같도록 Date 만 고정한다. page.clock 으로 고정하면 performance.now() 까지 바뀌어서,
+    // 페이지를 새로 연 뒤의 화면 전환(프레임 시각으로 도는 움직임)이 한참 뒤에야 시작되고 그 사이 빈 화면이 찍힌다.
+    await context.addInitScript((now) => {
+      const Real = Date;
+      class Fixed extends Real {
+        constructor(...args) {
+          if (args.length) super(...args);
+          else super(now);
+        }
+        static now() {
+          return now;
+        }
+      }
+      globalThis.Date = Fixed;
+    }, NOW.getTime());
     const page = await context.newPage();
-    await page.clock.setFixedTime(NOW);
     page.on('console', (msg) => {
       // 흉내 낸 백엔드가 일부러 돌려준 401·403·404·409 는 브라우저가 콘솔에 남긴다. 그건 문제가 아니다.
       if (
@@ -1180,6 +1352,12 @@ async function fakeBackends() {
       for (const a of document.getAnimations())
         if (a.effect?.getTiming().iterations !== Infinity) a.finish();
     });
+    // 화면이 바뀔 때의 떠오르는 움직임(__root 의 motion.div)이 끝난 뒤에 찍는다. 끝나기 전에 찍으면 빈 화면이 찍힌다.
+    await page
+      .waitForFunction(() => !document.querySelector('div[style*="opacity: 0"]'), null, {
+        timeout: 5000,
+      })
+      .catch(() => problems.push(`[transition] ${name}: 화면 전환이 끝나지 않았어요`));
     const m = await page.evaluate(() => ({
       sw: document.documentElement.scrollWidth,
       iw: window.innerWidth,
@@ -1578,6 +1756,109 @@ async function fakeBackends() {
     await context.close();
   }
 
+  // ── 순위 선택 선거 (390, 1280): 투표, 확인, 표 열어 보기, 결과 ──
+  for (const [label, width, height] of [
+    ['390', 390, 844],
+    ['1280', 1280, 1040],
+  ]) {
+    const { context, page } = await open({ width, height });
+    const sc40 = backends.sc40;
+    const boardBefore = sc40.board.entries.length;
+    await go(page, '/elections/e-sc40');
+    await page.getByText('비밀투표 · 순위 선택').waitFor();
+    await checkMaterialLinks(page, `ranked-${label}-01-detail`, 4);
+    await shot(page, `ranked-${label}-01-detail`);
+    await page.getByRole('button', { name: '투표하기' }).click();
+    const first = page.getByRole('radiogroup', { name: '1순위' });
+    const second = page.getByRole('radiogroup', { name: '2순위' });
+    await first.waitFor();
+    const next = page.getByRole('button', { name: '다음' });
+    // 1순위를 고르기 전에는 2순위를 고를 수 없다
+    if ((await second.getByRole('radio', { disabled: true }).count()) !== 5)
+      problems.push(`[ranked] ${label}: 1순위를 고르기 전인데 2순위를 고를 수 있어요`);
+    await shot(page, `ranked-${label}-02-ballot-empty`);
+    await first.getByRole('radio', { name: /이산들/ }).check({ force: true });
+    // 같은 후보는 두 번 고를 수 없고, 2순위를 정하기 전에는 넘어갈 수 없다
+    if (!(await second.getByRole('radio', { name: /이산들/ }).isDisabled()))
+      problems.push(`[ranked] ${label}: 1순위로 고른 후보를 2순위로도 고를 수 있어요`);
+    if ((await second.getByRole('radio', { disabled: true }).count()) !== 1)
+      problems.push(`[ranked] ${label}: 2순위에서 고를 수 없는 후보는 한 명이어야 해요`);
+    if (!(await next.isDisabled()))
+      problems.push(`[ranked] ${label}: 2순위를 정하지 않았는데 넘어갈 수 있어요`);
+    // 2순위를 비워 두는 것도 직접 고른다
+    await second.getByRole('radio', { name: /2순위는 비워 둘게요/ }).check({ force: true });
+    await page.getByText('1순위 후보가 탈락하면 내 표는 그 뒤로 세지 않아요.').first().waitFor();
+    await next.click();
+    await page.getByText('이대로 제출할까요?').waitFor();
+    await page.getByText('비워 뒀어요').waitFor();
+    await shot(page, `ranked-${label}-03-confirm-first-only`);
+    // 되돌아가면 고른 내용이 그대로 있다. 이번에는 자판만으로 2순위를 고른다.
+    await page.getByRole('link', { name: '다시 고르기' }).click();
+    await first.waitFor();
+    if (!(await first.getByRole('radio', { name: /이산들/ }).isChecked()))
+      problems.push(`[ranked] ${label}: 되돌아왔더니 1순위가 지워졌어요`);
+    if (!(await second.getByRole('radio', { name: /2순위는 비워 둘게요/ }).isChecked()))
+      problems.push(`[ranked] ${label}: 되돌아왔더니 2순위를 비워 둔 것이 지워졌어요`);
+    await second.getByRole('radio', { name: /2순위는 비워 둘게요/ }).focus();
+    // 위쪽 화살표: 최구름 → (이산들은 건너뛴다) → 박바다 → 김하늘
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+    if (!(await second.getByRole('radio', { name: /김하늘/ }).isChecked()))
+      problems.push(`[ranked] ${label}: 화살표 키로 2순위를 고르지 못했어요`);
+    const announced = await page.getByRole('status').textContent();
+    if (announced !== '1순위는 이산들, 2순위는 김하늘이에요.')
+      problems.push(`[ranked] ${label}: 화면 읽기 프로그램에 알리는 말: ${announced}`);
+    await checkMaterialLinks(page, `ranked-${label}-04-ballot`, 4);
+    await shot(page, `ranked-${label}-04-ballot`);
+    await page.keyboard.press('Enter');
+    await page.getByText('이대로 제출할까요?').waitFor();
+    for (const text of ['1순위', '2순위', '이산들', '김하늘'])
+      await page.getByText(text, { exact: true }).first().waitFor();
+    await shot(page, `ranked-${label}-05-confirm`);
+    await page.getByRole('button', { name: '표 열어 보기' }).click();
+    await page.getByText('고른 그대로 암호화돼 있었어요').waitFor();
+    await page.getByText('열어 본 내용').click();
+    await page.getByText('1순위 이산들, 2순위 김하늘').waitFor();
+    await shot(page, `ranked-${label}-06-confirm-opened`);
+    await page.getByRole('button', { name: '제출하기' }).click();
+    await page.getByText('투표가 완료됐어요').waitFor();
+    await page.getByText('투표함 등록 완료').waitFor();
+    await shot(page, `ranked-${label}-07-done`);
+    if (sc40.board.entries.length !== boardBefore + 1)
+      problems.push(`[ranked] ${label}: 투표함에 표가 한 장 들어가야 해요`);
+    // 다음 폭에서 같은 사람이 다시 투표할 수 있게 발급 기록만 지운다
+    sc40.issued.delete(SESSION.token);
+
+    // 결과: 당선자, 단계별 설명, 접어 둔 조합별 표 수
+    const pagesBefore = backends.log.filter((c) => c.to === 'box' && /from=/.test(c.query)).length;
+    await go(page, '/elections/e-sc39/result');
+    await page.getByText('박바다 당선').waitFor();
+    for (const text of [
+      '과반인 6표 이상을 얻은 후보가 없어서, 표가 가장 적은 최구름이 탈락했어요.',
+      '이산들의 표 가운데 2표는 다음 순위로 적힌 박바다에게 옮겨 갔어요.',
+      '1표는 다음 순위가 비어 있거나 이미 탈락한 후보여서, 다음 단계부터 세지 않아요.',
+      '박바다가 10표 가운데 6표를 얻어 과반인 6표 이상을 채웠어요.',
+    ])
+      await page.getByText(text).waitFor();
+    if (await page.getByText('1순위 이산들, 2순위 박바다').isVisible())
+      problems.push(`[ranked] ${label}: 조합별 표 수가 처음부터 펼쳐져 있어요`);
+    await shot(page, `ranked-${label}-08-result`);
+    await page.getByText('순위 조합별 표 수 보기').click();
+    await page.getByText('1순위 이산들, 2순위 박바다').waitFor();
+    await shot(page, `ranked-${label}-08b-result-tuples`);
+    await page.getByRole('button', { name: '결과 직접 검증하기' }).click();
+    await page.getByText('다시 집계한 결과가 발표와 같아요').waitFor({ timeout: 120000 });
+    await page.getByText('1순위 기준 김하늘 4 · 박바다 3 · 이산들 3 · 최구름 1').waitFor();
+    await shot(page, `ranked-${label}-08c-result-verified`);
+    // 게시판은 다섯 건씩 세 쪽으로 나눠 받는다
+    const pages = backends.log
+      .filter((c) => c.to === 'box' && /from=/.test(c.query))
+      .slice(pagesBefore)
+      .map((c) => c.query);
+    if (pages.join() !== 'from=0,from=5,from=10')
+      problems.push(`[ranked] ${label}: 게시판을 나눠 받은 순서: ${pages.join()}`);
+    await context.close();
+  }
+
   // ── 관리자 (1280, 390) ──
   for (const [label, width, height] of [
     ['1280', 1280, 1040],
@@ -1639,6 +1920,51 @@ async function fakeBackends() {
       { label: '기권' },
     ]);
     if (sent !== want) problems.push(`[materials] 초안 본문의 선택지: ${sent}`);
+    // 순위 선택: 세는 방법 설명과 기준 두 가지가 보이고, 후보가 3명 이상이어야 만들어진다
+    await go(page, '/admin/elections/new');
+    await page.getByText('투표 규칙을 정해 주세요').waitFor();
+    await page.getByRole('radio', { name: '순위 선택' }).click();
+    await page.getByText('순위 선택은 이렇게 세요').waitFor();
+    await page.getByLabel('선거 이름').fill('제40대 총학생회장단 선거');
+    await page.getByLabel('후보 (한 줄에 하나, 기호순)').fill('김하늘\n박바다\n이산들');
+    await page.getByLabel('명단 버전').selectOption('gv3');
+    await page.getByRole('button', { name: '김하늘 자료 추가' }).click();
+    await page.getByLabel('김하늘 자료 1 제목').fill('정책자료집');
+    await page.getByLabel('김하늘 자료 1 주소').fill(`${MATERIALS}/sc40/0/policy.pdf`);
+    await page.getByLabel('가장 적은 표가 같을 때').selectOption('lookback');
+    await page.getByLabel('과반을 따지는 기준').selectOption('valid');
+    await shot(page, `admin-${label}-02c-settings-ranked`);
+    await page.getByLabel('후보 (한 줄에 하나, 기호순)').fill('김하늘\n박바다');
+    await page.getByRole('button', { name: '초안 만들기' }).click();
+    await page.getByText('순위 선택은 후보가 3명 이상일 때 쓸 수 있어요.').waitFor();
+    if (backends.created.length) problems.push('[ranked] 후보 2명인 순위 선택 초안을 만들었어요');
+    await page.getByLabel('후보 (한 줄에 하나, 기호순)').fill('김하늘\n박바다\n이산들');
+    await page.getByRole('button', { name: '초안 만들기' }).click();
+    await page.getByRole('heading', { name: '위원을 지정하고 확정해 주세요' }).waitFor();
+    {
+      const body = JSON.stringify(backends.created.pop()?.contests);
+      const wanted = JSON.stringify([
+        {
+          title: '제40대 총학생회장단 선거',
+          type: 'RANKED',
+          options: [
+            {
+              label: '김하늘',
+              number: 1,
+              detail: {
+                materials: [
+                  { kind: 'POLICY', title: '정책자료집', url: `${MATERIALS}/sc40/0/policy.pdf` },
+                ],
+              },
+            },
+            { label: '박바다', number: 2 },
+            { label: '이산들', number: 3 },
+          ],
+          ranked: { allowBlank: true, denominator: 'valid', tieBreak: 'lookback' },
+        },
+      ]);
+      if (body !== wanted) problems.push(`[ranked] 초안 본문의 문항: ${body}`);
+    }
     await go(page, '/admin/roster');
     await page.getByRole('heading', { name: '2026-2 하우스 거주자' }).waitFor();
     await page.getByLabel('명단 파일').setInputFiles({
@@ -1668,6 +1994,22 @@ async function fakeBackends() {
     await go(page, '/admin/elections/e-t16/tally');
     await page.getByRole('heading', { name: '개표 위원 1명이 더 필요해요' }).waitFor();
     await shot(page, `admin-${label}-05-tally`);
+    // 순위 선택 개표: 공표 전 결과를 보여 주고, 가장 적은 표가 같으면 탈락할 후보를 정하게 한다
+    backends.cl7.tieOrder = null;
+    await go(page, '/admin/elections/e-cl7/tally');
+    await page.getByRole('heading', { name: '결과를 공표할 수 있어요' }).waitFor();
+    await page.getByText('탈락할 후보를 정해 주세요').waitFor();
+    await page.getByText('동률이라 선거관리 기구의 결정이 필요해요').waitFor();
+    await shot(page, `admin-${label}-05b-tally-ranked-tie`);
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: '박바다 탈락' }).click();
+    await page.getByText('김하늘 당선').waitFor();
+    await page.getByText('선거관리 기구가 정한 순서대로 탈락시켰어요').waitFor();
+    if (await page.getByText('탈락할 후보를 정해 주세요').count())
+      problems.push('[ranked] 동률을 정했는데 아직 정하라고 해요');
+    if (JSON.stringify(backends.cl7.tieOrder) !== '[1]')
+      problems.push(`[ranked] 서버에 간 탈락 순서: ${JSON.stringify(backends.cl7.tieOrder)}`);
+    await shot(page, `admin-${label}-05c-tally-ranked-decided`);
     await go(page, '/admin/approvals');
     await page.getByRole('heading', { name: '수동 승인' }).waitFor();
     await page.getByText('윤새봄').waitFor();

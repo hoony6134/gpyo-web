@@ -4,6 +4,7 @@ import {
   type ElectionStatus,
   type Material,
   type Turnout,
+  isRankedContest,
 } from '@/features/election/models';
 
 export type Phase = 'upcoming' | 'open' | 'counting' | 'published';
@@ -71,23 +72,19 @@ export function materialsOf(
   return safeMaterials(option.materials);
 }
 
-/** "비밀투표 · 1명 선택" */
-export function methodLabel(detail: Pick<ElectionDetail, 'election' | 'contestTypes'>): string {
-  const types = detail.contestTypes ?? [];
+/** "비밀투표 · 1명 선택". 문항 유형은 선거 정의와 서버가 준 문항 목록에서 읽는다. */
+export function methodLabel(detail: Pick<ElectionDetail, 'election' | 'contests'>): string {
   const contests = detail.election.contests;
   const kind =
-    types[0] === 'YES_NO'
-      ? '찬반'
-      : types[0] === 'RANKED'
+    contests.length > 1
+      ? `${contests.length}개 문항`
+      : isRankedContest(contests[0])
         ? '순위 선택'
-        : contests.length > 1
-          ? `${contests.length}개 문항`
+        : detail.contests?.[0]?.type === 'YES_NO'
+          ? '찬반'
           : '1명 선택';
   return `비밀투표 · ${kind}`;
 }
-
-export const hasRankedContest = (detail: Pick<ElectionDetail, 'contestTypes'>) =>
-  (detail.contestTypes ?? []).includes('RANKED');
 
 /** 기준까지 몇 명 남았는지. 인원수가 없으면(소규모 선거) null */
 export function votersToQuorum(t: Turnout): number | null {
@@ -105,4 +102,17 @@ export function outcomeHeadline(outcome: unknown): string | null {
       if (typeof v === 'string' && v.trim()) return v;
   }
   return null;
+}
+
+/**
+ * 공표된 결과에서 순위 선택 문항 k 의 동률을 푼 탈락 순서(선거관리 기구의 결정)를 꺼낸다.
+ * 단계별 결과는 서버 값을 쓰지 않고 표 수에서 다시 계산하므로, 서버에서 받아 쓰는 것은 이 순서뿐이다.
+ */
+export function rankedOrderOf(outcome: unknown, k: number): number[] | null {
+  const contests = (outcome as { contests?: unknown } | null)?.contests;
+  if (!Array.isArray(contests)) return null;
+  const order = (contests[k] as { ranked?: { order?: unknown } } | undefined)?.ranked?.order;
+  return Array.isArray(order) && order.every((o) => Number.isInteger(o))
+    ? (order as number[])
+    : null;
 }

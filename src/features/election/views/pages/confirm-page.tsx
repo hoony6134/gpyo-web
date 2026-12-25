@@ -14,6 +14,7 @@ import {
 import { errorMessage, isHttpError } from '@/common/lib';
 import { formatDeadline, formatReceipt } from '@/common/utils';
 import {
+  choiceLabel,
   isAbstain,
   useBallotAudit,
   useBallotDraft,
@@ -21,7 +22,7 @@ import {
   useSubmitBallot,
 } from '@/features/election/viewmodels';
 
-import { QueryState } from '../components';
+import { QueryState, RankedPickSummary } from '../components';
 
 export function ConfirmPage({ id }: ConfirmPage.Props) {
   const navigate = useNavigate();
@@ -56,6 +57,15 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
         </span>
         {election.contests.map((contest, k) => {
           const pick = choices[k];
+          if (typeof pick !== 'number')
+            return (
+              <RankedPickSummary
+                key={k}
+                options={contest.options}
+                ranking={pick ?? []}
+                title={election.contests.length > 1 ? contest.title || `문항 ${k + 1}` : undefined}
+              />
+            );
           const label = contest.options[pick] ?? '';
           return (
             <div key={k} className="flex items-center gap-3.5">
@@ -95,6 +105,12 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
               열어 본 내용
             </summary>
             <dl className="m-0 mt-3 flex flex-col gap-2">
+              <dt className="text-ink-2 font-semibold">표에 담겨 있던 선택</dt>
+              <dd className="m-0">
+                {audit.record.choices
+                  .map((c, k) => choiceLabel(election.contests[k]?.options ?? [], c))
+                  .join(' / ')}
+              </dd>
               <dt className="text-ink-2 font-semibold">버린 표의 검증 코드</dt>
               <dd className="m-0 break-all">{formatReceipt(audit.receipt)}</dd>
               <dt className="text-ink-2 font-semibold">암호화에 쓴 난수</dt>

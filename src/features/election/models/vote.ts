@@ -13,6 +13,7 @@ import { bytesToHex, hexToBytes } from '@/common/utils';
 
 import { type BoxClient } from './box-client';
 import { type ElectionApi } from './election-api';
+import { type Choice } from './ranked';
 import { type ElectionJson, type StoredReceipt, type VotingToken } from './types';
 import { type VoteStore } from './vote-store';
 
@@ -20,7 +21,8 @@ import { type VoteStore } from './vote-store';
 
 /** 제출 전의 표. 메모리에만 둔다. `opening` 은 "표 열어 보기"에만 쓰고 제출하지 않는다. */
 export type PreparedBallot = {
-  choices: number[];
+  /** 문항별 선택. 순위 선택 문항은 순위대로 적은 후보 번호다. */
+  choices: Choice[];
   ballot: string;
   receipt: string;
   opening: string[][];
@@ -35,7 +37,7 @@ export type BallotAudit = {
     format: 'gpyo-audit/v1';
     election: ElectionJson;
     ballot: string;
-    choices: number[];
+    choices: Choice[];
     opening: string[][];
   };
 };
@@ -85,10 +87,15 @@ export async function issueVotingToken(deps: {
 export function prepareBallot(
   election: ElectionJson,
   token: VotingToken,
-  choices: number[],
+  choices: Choice[],
 ): PreparedBallot {
   const { ballot, receipt, opening } = castVote(election, token.token, choices);
-  return { choices: [...choices], ballot, receipt, opening };
+  return {
+    choices: choices.map((c) => (typeof c === 'number' ? c : [...c])),
+    ballot,
+    receipt,
+    opening,
+  };
 }
 
 /**

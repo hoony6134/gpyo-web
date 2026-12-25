@@ -9,6 +9,9 @@ import {
   type ShareJson,
 } from './types';
 
+/** GET /elections/:id/board?from= 의 응답. 옛 투표함은 `page` 없이 전체를 한 번에 준다. */
+type BoardPage = BoardJson & { page?: { from: number; next: number | null } };
+
 const enc = encodeURIComponent;
 
 /**
@@ -55,7 +58,25 @@ export function createBoxClient(fetchImpl?: FetchLike) {
       send<BallotAccepted>(`${base(boxUrl, id)}/ballots`, 'POST', body),
     findReceipt: (boxUrl: string, id: string, receipt: string) =>
       send<ReceiptLookup>(`${base(boxUrl, id)}/receipts/${enc(receipt)}`, 'GET'),
-    board: (boxUrl: string, id: string) => send<BoardJson>(`${base(boxUrl, id)}/board`, 'GET'),
+    /**
+     * 게시판 전체. 투표함이 쪽으로 나눠 주는 것을 차례로 받아 이어 붙인다
+     * (표가 많으면 한 응답에 다 담기지 않는다). 이어 붙인 기록이 맞는지는 받은 쪽이 체인으로 검증한다.
+     */
+    board: async (boxUrl: string, id: string): Promise<BoardJson> => {
+      const entries: BoardJson['entries'] = [];
+      for (let from = 0, pages = 0; ; pages++) {
+        const part = await send<BoardPage>(`${base(boxUrl, id)}/board?from=${from}`, 'GET');
+        if (!Array.isArray(part?.entries)) throw new Error('투표함이 게시판을 주지 않았어요.');
+        entries.push(...part.entries);
+        const next = part.page?.next ?? null;
+        if (next === null)
+          return { format: part.format, election: part.election, entries, tally: part.tally };
+        // 다음 쪽은 지금까지 받은 기록 바로 뒤에서 시작해야 한다
+        if (next !== entries.length || part.entries.length === 0 || pages > 10_000)
+          throw new Error('투표함이 준 게시판의 쪽이 이어지지 않아요.');
+        from = next;
+      }
+    },
     aggregate: (boxUrl: string, id: string) =>
       send<{ count: number; chainHash: string }>(`${base(boxUrl, id)}/aggregate`, 'GET'),
     submitDecryptions: (boxUrl: string, id: string, trustee: number, shares: ShareJson[][]) =>

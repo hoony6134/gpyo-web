@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, isHttpError } from '@/common/lib';
@@ -66,18 +68,56 @@ export function useCreateElection() {
 
 export type ElectionAction = 'freeze' | 'close' | 'tally' | 'publish';
 
-/** 확정·조기 종료·집계·공표. 끝나면 관련 조회를 새로 받는다. */
+/**
+ * 확정·조기 종료·집계·공표. 끝나면 관련 조회를 새로 받는다.
+ *
+ * 집계는 서버가 게시판의 모든 표를 다시 검증하는 일이라, 표가 많으면 한 요청에 끝나지 않는다.
+ * 서버가 "여기까지 했다"고 답하면 끝날 때까지 같은 요청을 이어서 보내고, 어디까지 했는지를 `verifying` 으로 알려 준다.
+ */
 export function useElectionAction(id: string) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (action: ElectionAction) => client[action](id),
+  const [verifying, setVerifying] = useState<{ verified: number; total: number } | null>(null);
+  const mutation = useMutation({
+    mutationFn: async (action: ElectionAction) => {
+      if (action !== 'tally') return client[action](id);
+      try {
+        for (;;) {
+          const res = await client.tally(id);
+          if (!res.verifying) return res;
+          setVerifying(res.verifying);
+        }
+      } finally {
+        setVerifying(null);
+      }
+    },
     onSettled: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: ['elections'] }),
         qc.invalidateQueries({ queryKey: ['election', id] }),
         qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+        qc.invalidateQueries({ queryKey: ['tally-preview', id] }),
         qc.invalidateQueries({ queryKey: ['result', id] }),
       ]),
+  });
+  return { ...mutation, verifying };
+}
+
+/** 개표했지만 아직 공표하지 않은 결과. 개표를 마친 뒤에만 받는다. */
+export function useTallyPreview(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['tally-preview', id],
+    queryFn: () => client.tallyPreview(id),
+    enabled,
+  });
+}
+
+/** 순위 선택 문항의 최저 득표 동률을 선거관리 기구가 정한 탈락 순서로 푼다. */
+export function useTieBreak(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ contest, order }: { contest: number; order: number[] }) =>
+      client.tieBreak(id, contest, order),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['tally-preview', id] }),
   });
 }
 
