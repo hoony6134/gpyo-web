@@ -268,9 +268,9 @@ async function fakeBackends() {
     changes: { added: 12, removed: 4, changed: 2 },
     contentHash: 'c0ffee'.repeat(10) + 'beef',
     rejected: [
-      { row: 214, reason: 'BAD_STUDENT_ID', message: '학부생 학번 형식이 아닙니다.' },
-      { row: 588, reason: 'DUPLICATE', message: '같은 학번이 앞에 이미 있습니다.' },
-      { row: 901, reason: 'NAME_EMPTY', message: '이름이 비어 있습니다.' },
+      { row: 214, reason: 'INVALID_STUDENT_ID', message: '학부생 학번 형식이 아닙니다.' },
+      { row: 588, reason: 'DUPLICATE_STUDENT_ID', message: '같은 학번이 앞에 이미 있습니다.' },
+      { row: 901, reason: 'MISSING_NAME', message: '이름이 비어 있습니다.' },
     ],
   });
   const notFound = [404, { code: 'NOT_FOUND', message: '찾을 수 없어요.' }];
@@ -317,7 +317,10 @@ async function fakeBackends() {
     if (path === '/groups/g1/versions' && method === 'GET') return [200, versions];
     if (path === '/groups/g1/versions' && method === 'POST') {
       const result = upload();
-      if (query.get('dryRun') !== 'true') {
+      // 미리 보기는 저장하지 않으므로 버전이 없다
+      if (query.get('dryRun') === 'true')
+        return [201, { ...result, version: null, versionId: null }];
+      {
         group.latestVersion = result.version;
         versions.unshift({
           id: result.versionId,
