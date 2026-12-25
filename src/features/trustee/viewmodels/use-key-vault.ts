@@ -114,6 +114,14 @@ export function useKeyVault() {
       unlockedVia: via,
       need,
       refresh,
+      /** 보관소를 비우고 처음부터 다시 만들게 한다. 확정된 선거의 키가 있으면 서버가 거부한다 */
+      async reset() {
+        const done = await vaultApi.reset();
+        remember(null);
+        setVault(done);
+        await qc.invalidateQueries({ queryKey: ['election'] });
+        await qc.invalidateQueries({ queryKey: ['trustee'] });
+      },
       /** 처음 준비. passkey 가 null 이면 복구 문구만 등록한다 */
       async init(entropy: Uint8Array, o: { skipPasskey: boolean }) {
         const { d, v } = await current();
@@ -171,7 +179,7 @@ export function useKeyVault() {
         setVault(done.vault);
       },
     }),
-    [query, vault, via, need, refresh, current, ensure, remember, setVault],
+    [query, vault, via, need, refresh, current, ensure, remember, setVault, qc],
   );
 }
 

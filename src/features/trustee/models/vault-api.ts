@@ -45,6 +45,8 @@ export type VaultPut = {
 export type VaultApi = {
   get: () => Promise<VaultInfo>;
   put: (body: VaultPut) => Promise<VaultInfo>;
+  /** 보관소를 비운다. 초안 선거에 낸 공개키도 함께 거둬진다 */
+  reset: () => Promise<VaultInfo>;
   allEscrows: () => Promise<EscrowBlob[]>;
   getEscrow: (electionId: string, h?: string) => Promise<EscrowBlob>;
   putEscrow: (
@@ -64,6 +66,7 @@ const escrow = (id: string) => `/elections/${enc(id)}/trustees/me/escrow`;
 export const vaultApi: VaultApi = {
   get: () => api.get('/me/key-vault'),
   put: (body) => api.put('/me/key-vault', body),
+  reset: () => api.delete('/me/key-vault'),
   allEscrows: () => api.get('/me/key-vault/escrows'),
   getEscrow: (id, h) => api.get(escrow(id) + (h ? `?h=${enc(h)}` : '')),
   putEscrow: (id, body) => api.put(escrow(id), body),

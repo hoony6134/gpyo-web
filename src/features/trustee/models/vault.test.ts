@@ -128,6 +128,7 @@ function fakeServer() {
       });
       return view(userId);
     },
+    reset: () => Promise.reject(new Error('unused')),
     allEscrows: async () => structuredClone(rows.filter((r) => r.userId === userId)),
     async getEscrow(electionId, h) {
       const r = rows.find(

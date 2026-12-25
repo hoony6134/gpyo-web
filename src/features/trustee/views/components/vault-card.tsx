@@ -41,12 +41,24 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
   const [panel, setPanel] = useState<'check' | 'passkey' | 'phrase' | null>(null);
   const [askPasskey, setAskPasskey] = useState(false);
   const [askPhrase, setAskPhrase] = useState(false);
+  const [askReset, setAskReset] = useState(false);
+  const [resetText, setResetText] = useState('');
+  const [resetState, setResetState] = useState<{
+    busy: boolean;
+    error: string | null;
+    done: boolean;
+  }>({
+    busy: false,
+    error: null,
+    done: false,
+  });
   const [oldPhrase, setOldPhrase] = useState('');
   const [phraseChanged, setPhraseChanged] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const info = vault.vault;
   const hasPasskey = !!info?.passkey;
+  const inUse = (info?.escrows ?? []).some((e) => e.status !== 'DRAFT');
   const check = useEscrowCheck(vault, target);
   const passkeyChange = usePasskeyChange(vault);
   const first = usePhraseDraft(async (entropy, o) => setSetup(await vault.init(entropy, o)));
@@ -284,7 +296,66 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
         <Button size="sm" variant="text" onClick={() => setAskPhrase(true)}>
           복구 문구 바꾸기
         </Button>
+        <Button
+          size="sm"
+          variant="text"
+          disabled={inUse}
+          onClick={() => {
+            setResetText('');
+            setResetState({ busy: false, error: null, done: false });
+            setAskReset(true);
+          }}
+        >
+          처음부터 다시 만들기
+        </Button>
       </div>
+      {inUse && (
+        <p className="text-ink-3 m-0 text-[13px] leading-[19px]">
+          확정된 선거의 키가 맡겨져 있어서 지금은 처음부터 다시 만들 수 없어요.
+        </p>
+      )}
+      {resetState.error && <Notice tone="negative">{resetState.error}</Notice>}
+      <ConfirmDialog
+        open={askReset}
+        tone="danger"
+        title="키 보관을 처음부터 다시 만들까요?"
+        description="복구 문구를 잃어버렸고 패스키도 없을 때 쓰는 방법이에요. 패스키 등록과 복구 문구, 맡겨 둔 키를 모두 지워요. 초안 선거에 이미 낸 공개키도 거둬지니 새 키를 만들어 다시 내야 해요. 되돌릴 수 없어요."
+        confirmLabel={resetState.busy ? '지우는 중' : '모두 지우고 다시 만들기'}
+        confirmDisabled={resetText.trim() !== '다시 만들기' || resetState.busy}
+        onCancel={() => setAskReset(false)}
+        onConfirm={() => {
+          setResetState({ busy: true, error: null, done: false });
+          vault
+            .reset()
+            .then(() => {
+              setAskReset(false);
+              setSetup(null);
+              setPanel(null);
+              setResetState({ busy: false, error: null, done: true });
+            })
+            .catch((e: unknown) => {
+              setAskReset(false);
+              setResetState({
+                busy: false,
+                error:
+                  e instanceof Error ? e.message : '지우지 못했어요. 잠시 뒤에 다시 해 주세요.',
+                done: false,
+              });
+            });
+        }}
+      >
+        <label className="mt-3 block">
+          <span className="text-ink-2 text-[13px]">
+            계속하려면 “다시 만들기”라고 입력해 주세요.
+          </span>
+          <input
+            className="bg-bg text-ink mt-1.5 h-11 w-full rounded-[10px] border-0 px-3 text-[15px]"
+            value={resetText}
+            onChange={(e) => setResetText(e.target.value)}
+            aria-label="확인 문구"
+          />
+        </label>
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={askPasskey}
