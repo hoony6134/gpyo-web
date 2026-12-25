@@ -49,7 +49,14 @@ import {
   visibilityOf,
 } from '@/features/election/viewmodels';
 
-import { KeyFingerprint, MaterialLinks, OrgName, QueryState, QuorumMeter } from '../components';
+import {
+  ForcedTallyNotice,
+  KeyFingerprint,
+  MaterialLinks,
+  OrgName,
+  QueryState,
+  QuorumMeter,
+} from '../components';
 
 export function DetailPage({ id }: DetailPage.Props) {
   const navigate = useNavigate();
@@ -115,8 +122,16 @@ export function DetailPage({ id }: DetailPage.Props) {
           {extended.reason ? ` 이유: ${extended.reason}` : ''}
         </Notice>
       )}
+      {!ended && (
+        <ForcedTallyNotice
+          forced={detail.forcedTally}
+          status={status}
+          quorumPct={quorum}
+          className={extended ? 'mt-3' : 'mt-5'}
+        />
+      )}
       {openBallot && !ended && (
-        <Notice tone="warning" className={extended ? 'mt-3' : 'mt-5'}>
+        <Notice tone="warning" className={extended || detail.forcedTally ? 'mt-3' : 'mt-5'}>
           {OPEN_BALLOT_NOTICE}
         </Notice>
       )}

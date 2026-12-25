@@ -1,6 +1,6 @@
 import { AdminHeader, Card, Notice, PageSkeleton, Pill } from '@/common/components';
 import { errorMessage } from '@/common/lib';
-import { electionCan, useAdminStatus } from '@/features/admin/viewmodels';
+import { electionCan, participationHeld, useAdminStatus } from '@/features/admin/viewmodels';
 import { isOpenElectorate, statusBadge, useElectionInfo } from '@/features/election';
 
 import {
@@ -53,6 +53,7 @@ export function ElectionAdminPage({ id, userId }: ElectionAdminPage.Props) {
   const badge = statusBadge(election.status);
   // 명부 없는 선거에는 선거인 명부도, 명부에 넣어 달라는 이의신청도 없다. 대신 참여자를 살펴본다.
   const openElectorate = isOpenElectorate(election);
+  const heldUntil = participationHeld(election) ? election.closesAt : undefined;
   const started = STARTED.includes(election.status);
   const nothing =
     !can.monitor && !can.review && !can.electorate && !can.grants && !can.actions && !can.edit;
@@ -71,9 +72,11 @@ export function ElectionAdminPage({ id, userId }: ElectionAdminPage.Props) {
       {nothing && <Notice>이 선거를 관리할 권한이 없어요.</Notice>}
       {can.electorate && !openElectorate && <ElectorateSection id={id} title={election.title} />}
       {can.review && !openElectorate && <ElectionRequestsSection id={id} />}
-      {can.participation && started && !openElectorate && <ParticipationSection id={id} />}
+      {can.participation && started && !openElectorate && (
+        <ParticipationSection id={id} heldUntil={heldUntil} />
+      )}
       {can.participation && started && openElectorate && (
-        <ParticipantsSection id={id} orgId={orgId} />
+        <ParticipantsSection id={id} orgId={orgId} heldUntil={heldUntil} />
       )}
       {can.actions && <ElectionActionsSection id={id} />}
       {can.grants && <ElectionGrantsSection id={id} personal={election.org?.personal} />}

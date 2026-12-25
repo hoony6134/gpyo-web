@@ -28,7 +28,7 @@ import { invalidBallotNote } from '@/features/election';
 
 import { AdminTable, Td } from './admin-table';
 import { Pager, useSettled } from './electorate-section';
-import { ParticipationAccessRequest } from './participation-section';
+import { ParticipationAccessRequest, ParticipationHeld } from './participation-section';
 import { ReasonForm } from './reason-form';
 import { ChipSelect, StatTile } from './setting-row';
 
@@ -42,7 +42,7 @@ const COMPARE_PREVIEW = 20;
  * 마감한 뒤부터 결과를 공표하기 전까지 자격이 없는 사람을 무효로 처리하거나 되돌린다.
  * 무효 처리는 유효 참여 수에서만 빼고 표는 빼지 않는다. 민감한 명단이라 누를 때만 불러오고 볼 때마다 감사 기록에 남는다.
  */
-export function ParticipantsSection({ id, orgId }: ParticipantsSection.Props) {
+export function ParticipantsSection({ id, orgId, heldUntil }: ParticipantsSection.Props) {
   const [opened, setOpened] = useState(false);
   const [filter, setFilter] = useState<ParticipantFilter>('all');
   const [q, setQ] = useState('');
@@ -52,12 +52,12 @@ export function ParticipantsSection({ id, orgId }: ParticipantsSection.Props) {
   const [task, setTask] = useState<Task | null>(null);
   const [versionId, setVersionId] = useState('');
   const search = useSettled(q.trim());
-  const page = useParticipants(id, { filter, q: search, offset }, opened);
+  const page = useParticipants(id, { filter, q: search, offset }, opened && !heldUntil);
   const mark = useMarkParticipants(id);
   const compare = useCompareParticipants(id);
   const versions = useVersionChoices(opened && task?.kind === 'compare' ? orgId : undefined);
   const locked = page.isError && needsParticipationApproval(page.error);
-  const data = page.data;
+  const data = heldUntil ? undefined : page.data;
   const shown = (studentId: string) => (full ? studentId : maskStudentId(studentId));
   const need = data?.requiredApprovals ?? 0;
   const done = mark.isSuccess ? mark.data : null;
@@ -109,7 +109,8 @@ export function ParticipantsSection({ id, orgId }: ParticipantsSection.Props) {
         알 수 없어요.
       </p>
 
-      {!opened && (
+      {heldUntil && <ParticipationHeld closesAt={heldUntil} />}
+      {!heldUntil && !opened && (
         <Button
           size="sm"
           variant="secondary"
@@ -119,9 +120,11 @@ export function ParticipantsSection({ id, orgId }: ParticipantsSection.Props) {
           참여자 보기
         </Button>
       )}
-      {opened && page.isPending && <Skeleton className="h-5 w-3/5" />}
-      {page.isError && !locked && <Notice tone="negative">{errorMessage(page.error)}</Notice>}
-      {locked && (
+      {!heldUntil && opened && page.isPending && <Skeleton className="h-5 w-3/5" />}
+      {!heldUntil && page.isError && !locked && (
+        <Notice tone="negative">{errorMessage(page.error)}</Notice>
+      )}
+      {!heldUntil && locked && (
         <ParticipationAccessRequest id={id} error={page.error} onRetry={() => page.refetch()} />
       )}
 
@@ -469,5 +472,7 @@ export namespace ParticipantsSection {
     id: string;
     /** 선거를 연 단체. 알면 그 단체의 명단과 대조할 수 있다 */
     orgId?: string;
+    /** 투표가 끝난 뒤에만 보기로 했고 아직 투표 중이면 그 종료 시각 */
+    heldUntil?: string;
   };
 }

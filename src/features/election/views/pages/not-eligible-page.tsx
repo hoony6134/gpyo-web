@@ -172,6 +172,32 @@ export function NotEligiblePage({ id, studentId }: NotEligiblePage.Props) {
       </VoterShell>
     );
 
+  // 심사하기 전에 선거가 취소되거나 끝나서 닫힌 신청. 반려가 아니다.
+  if (request?.status === 'CLOSED')
+    return (
+      <VoterShell as="main">
+        <BackLink to="/" />
+        <Heading
+          image="/img/clay_search.svg"
+          title={
+            <>
+              이의신청을
+              <br />
+              처리하지 않았어요
+            </>
+          }
+          lead="심사하기 전에 선거가 끝나서 신청을 닫았어요. 반려된 것은 아니에요."
+        />
+        {info}
+        <RequestSummary request={request} />
+        <BottomCta>
+          <Link to="/" className={buttonClass({ variant: 'secondary', block: true })}>
+            홈으로
+          </Link>
+        </BottomCta>
+      </VoterShell>
+    );
+
   const rejected = request?.status === 'REJECTED' ? request : null;
   const trimmed = reason.trim();
   const submit = (e: FormEvent) => {

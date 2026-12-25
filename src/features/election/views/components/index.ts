@@ -1,4 +1,5 @@
 export * from './board-check-panel';
+export * from './forced-tally-notice';
 export * from './key-fingerprint';
 export * from './material-links';
 export * from './milestone-list';

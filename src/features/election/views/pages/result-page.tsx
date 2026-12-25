@@ -32,7 +32,13 @@ import {
   visibilityOf,
 } from '@/features/election/viewmodels';
 
-import { BoardCheckPanel, ParticipantSummaryView, QueryState, RankedResult } from '../components';
+import {
+  BoardCheckPanel,
+  ForcedTallyNotice,
+  ParticipantSummaryView,
+  QueryState,
+  RankedResult,
+} from '../components';
 
 const pctOf = (n: number, total: number) => (total > 0 ? (n / total) * 100 : 0);
 
@@ -89,6 +95,15 @@ export function ResultPage({ id }: ResultPage.Props) {
       </div>
     </>
   );
+  const forced = result.forcedTally ?? null;
+  const forcedNote = (className: string) => (
+    <ForcedTallyNotice
+      forced={forced}
+      status={result.status ?? detail.status}
+      quorumPct={quorum}
+      className={className}
+    />
+  );
   const extensionNote = extended && (
     <Notice tone="accent" className="mt-3">
       투표 기간을 {formatDateTime(extended.closesAt)}까지 연장한 선거예요.
@@ -128,6 +143,7 @@ export function ResultPage({ id }: ResultPage.Props) {
             <ParticipantSummaryView summary={summary} contests={contests.map((c) => c.options)} />
           </Card>
         )}
+        {forcedNote('mt-3')}
         {extensionNote}
       </VoterShell>
     );
@@ -143,7 +159,7 @@ export function ResultPage({ id }: ResultPage.Props) {
   const issued = result.issued ?? 0;
   // 명부 없는 선거의 투표율과 개표 기준은 서버가 유효 참여 수로 계산한 값을 쓴다
   const turnoutPct = summary ? summary.pct : pctOf(ballots, electorate);
-  const quorumMet = summary?.quorumMet ?? (quorum !== null && turnoutPct >= quorum);
+  const quorumMet = !forced && (summary?.quorumMet ?? (quorum !== null && turnoutPct >= quorum));
   const errorPct = pctOf(Math.abs(issued - ballots), issued);
   const limit = detail.rules?.errorLimitPct;
 
@@ -151,6 +167,7 @@ export function ResultPage({ id }: ResultPage.Props) {
     <VoterShell tone="grouped" as="main" className="pt-[max(env(safe-area-inset-top),48px)]">
       {header}
       <PageTitle className="mt-2.5">{headline ?? '결과가 공표됐어요'}</PageTitle>
+      {forcedNote('mt-5')}
 
       {contests.map((contest, k) => {
         const counts = result.counts?.[k] ?? [];

@@ -14,8 +14,10 @@ import {
 import { errorMessage } from '@/common/lib';
 import { formatNumber } from '@/common/utils';
 import {
+  ForcedTallyNotice,
   KeyFingerprint,
   keyModeLine,
+  quorumPctOf,
   shortHead,
   statusBadge,
   useElectionInfo,
@@ -238,6 +240,13 @@ export function TrusteePage({ id }: TrusteePage.Props) {
             : me.keySubmitted) && (
             <Card className="mt-3 flex flex-col gap-3.5">
               <span className="text-[17px] leading-6 font-bold">2. 부분 복호화</span>
+              {afterClose && (
+                <ForcedTallyNotice
+                  forced={info?.forcedTally}
+                  status="CLOSED"
+                  quorumPct={quorumPctOf(info?.rules)}
+                />
+              )}
               {beforeFreeze ? (
                 <span className="text-ink-2 text-[15px] leading-[22px]">
                   {threshold
@@ -262,7 +271,8 @@ export function TrusteePage({ id }: TrusteePage.Props) {
                 <>
                   <span className="text-ink-2 text-[15px] leading-[22px]">
                     개표 기준이 있는 선거예요. 투표율이 기준을 넘었는지 먼저 확인해야 부분 복호화를
-                    낼 수 있어요. 기준에 못 미쳤다면 표는 열지 않아요.
+                    낼 수 있어요. 기준에 못 미쳤다면 선거 관리자가 강제로 개표하기로 했을 때만 표를
+                    열어요.
                   </span>
                   <Button size="md" disabled={release.isPending} onClick={() => release.mutate()}>
                     {release.isPending ? '확인하는 중이에요' : '개표 기준 확인'}

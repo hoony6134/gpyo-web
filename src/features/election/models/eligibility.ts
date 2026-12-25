@@ -3,7 +3,8 @@ import { type ApiClient } from '@/common/lib';
 
 /** 유권자가 고를 수 있는 신청 유형 */
 export type EligibilityRequestKind = 'NOT_ON_ROSTER' | 'WRONG_CATEGORY' | 'OTHER';
-export type EligibilityRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+/** CLOSED: 심사하기 전에 선거가 취소되거나 끝나서 처리하지 않은 신청 */
+export type EligibilityRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CLOSED';
 
 export type EligibilityRequest = {
   id: string;

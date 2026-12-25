@@ -64,7 +64,10 @@ const GROUPS: { title: string; rows: { permission: string; label: string }[] }[]
       { permission: 'election.freeze', label: '선거 확정하기' },
       { permission: 'election.close', label: '선거 마감하기' },
       { permission: 'election.extend', label: '투표 기간 연장하기' },
-      { permission: 'election.cancel', label: '초안 파기, 선거 취소와 무효 처리' },
+      {
+        permission: 'election.cancel',
+        label: '초안 파기, 선거 취소, 미개표 종결, 강제 개표, 무효 처리',
+      },
     ],
   },
   {

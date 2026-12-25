@@ -8,6 +8,7 @@ import { formatDateTime, formatShort } from '@/common/utils';
 import {
   ACTION_REASON_MAX,
   type PendingAction,
+  actionNote,
   actionTitle,
   actionStatusBadge,
   changeSummary,
@@ -53,6 +54,9 @@ function ActionRow({ action, decide, showElection }: ActionRow.Props) {
       )}
       {action.closesAt && (
         <span className="text-sm">새 종료 시각은 {formatDateTime(action.closesAt)}이에요.</span>
+      )}
+      {actionNote(action) && (
+        <span className="text-ink-2 text-[13px] leading-[18px]">{actionNote(action)}</span>
       )}
       {action.reason && (
         <p className="bg-bg m-0 rounded-xl px-4 py-3 text-[15px] leading-[22px] break-words whitespace-pre-wrap">

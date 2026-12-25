@@ -127,10 +127,28 @@ export function useDeleteDraft(id: string) {
   });
 }
 
-export type ElectionAction = 'freeze' | 'tally' | 'publish';
+/** 참여할 사람이 여는 투표 주소 */
+export const electionAddress = (origin: string, id: string) =>
+  `${origin}/elections/${encodeURIComponent(id)}`;
 
 /**
- * 확정·조기 종료·집계·공표. 끝나면 관련 조회를 새로 받는다.
+ * 투표 주소를 왜 보내야 하는지. 명부 없는 선거는 확인된 단체의 것만 다른 사람의 첫 화면에 나온다.
+ * 서버(gpyo-api 의 ElectionsService.list)와 같은 조건이다.
+ */
+export function addressNote(
+  status: Pick<AdminStatus, 'status' | 'electorateMode' | 'org'>,
+): string {
+  if (status.status === 'DRAFT')
+    return '아직 초안이라서 이 주소로는 투표할 수 없어요. 확정한 뒤에 보내 주세요.';
+  if (status.electorateMode === 'OPEN' && status.org?.verified !== true)
+    return '이 투표는 다른 사람의 첫 화면에 저절로 나오지 않아요. 참여할 사람에게 이 주소를 보내 주세요.';
+  return '선거를 안내할 때 이 주소를 보내 주세요.';
+}
+
+export type ElectionAction = 'tally' | 'publish';
+
+/**
+ * 집계와 공표. 끝나면 관련 조회를 새로 받는다.
  *
  * 집계는 서버가 게시판의 모든 표를 다시 검증하는 일이라, 표가 많으면 한 요청에 끝나지 않는다.
  * 서버가 "여기까지 했다"고 답하면 끝날 때까지 같은 요청을 이어서 보내고, 어디까지 했는지를 `verifying` 으로 알려 준다.

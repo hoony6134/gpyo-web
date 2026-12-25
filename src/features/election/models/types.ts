@@ -49,6 +49,9 @@ export type ClosingInfo = {
   closing: ClosingNotice | null;
 };
 
+/** 개표 기준에 못 미쳤지만 표를 열기로 한 시각과 이유. 이유는 공고에 그대로 나온다 */
+export type ForcedTally = { decidedAt: string; reason: string };
+
 /** 투표 기간 연장 한 번 */
 export type Extension = {
   round: number;
@@ -91,6 +94,8 @@ export type ElectionRules = {
   shuffleOptions?: boolean;
   objectionHours?: number | null;
   showQuorumProgress?: boolean;
+  /** 참여 현황을 볼 수 있는지와, 투표 중에도 볼 수 있는지(없으면 볼 수 있다) */
+  voterList?: { enabled?: boolean; whileOpen?: boolean };
   /** 투표율 마일스톤(낮은 것부터). 보여 주기만 하고 개표를 막지 않는다 */
   milestones?: Milestone[];
 };
@@ -155,6 +160,8 @@ export type ElectionInfo = {
   /** 취소·미개표 종결·무효 처리한 시각과 사유 */
   endedAt?: string | null;
   endedReason?: string | null;
+  /** 개표 기준 미달인데 강제로 개표했으면 그 사실. 옛 서버는 주지 않는다 */
+  forcedTally?: ForcedTally | null;
   /** 개표 위원 키의 방식. 기명투표면 null. 옛 서버는 주지 않는다 */
   keyMode?: KeyModeInfo | null;
   /** 선거 공개키 (16진). 전원 방식은 확정한 뒤, 문턱 방식은 키 절차가 끝난 뒤에 정해진다 */
@@ -263,6 +270,8 @@ export type ElectionResult = {
   extensions?: Extension[];
   endedAt?: string | null;
   endedReason?: string | null;
+  /** 개표 기준 미달인데 강제로 개표했으면 그 사실. 옛 서버는 주지 않는다 */
+  forcedTally?: ForcedTally | null;
 };
 
 /** 무효 처리한 참여자의 표가 한 문항의 결과에 미칠 수 있는 영향 */

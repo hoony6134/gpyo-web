@@ -127,7 +127,6 @@ export const adminApi = (api: ApiClient) => ({
     api.post<ElectionRef>(`/elections/${enc(id)}/trustees/me/key`, pub),
   /** 문턱 방식의 키 절차를 새 이름으로 처음부터 다시 시작한다. 초안에서만 */
   restartKeygen: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/keygen/restart`),
-  freeze: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/freeze`),
   status: (id: string) => api.get<AdminStatus>(`/elections/${enc(id)}/admin`),
   tally: (id: string) => api.post<TallyProgress>(`/elections/${enc(id)}/tally`),
   tallyPreview: (id: string) => api.get<TallyPreview>(`/elections/${enc(id)}/tally`),

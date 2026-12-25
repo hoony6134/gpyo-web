@@ -66,6 +66,22 @@ function stepsOf(status: AdminStatus, can: ElectionCan): Step[] {
       },
     });
   }
+  // 기준에 못 미친 채 마감했을 때만 보여 준다. 미리 보여 주면 기준이 없는 것처럼 읽힌다
+  if (can.cancel && state === 'CLOSED' && status.quorumMet === false && !status.forcedTally) {
+    steps.push({
+      kind: 'FORCE_TALLY',
+      title: '강제 개표',
+      description:
+        '투표율이 개표 기준에 못 미쳤지만 표를 열어요. 기준에 못 미쳤다는 사실과 이유가 결과에 함께 나와요.',
+      reasonLabel: '강제로 개표하는 이유',
+      confirm: {
+        title: '개표 기준에 못 미쳤지만 개표할까요?',
+        description:
+          '되돌릴 수 없고, 투표 기간도 더 연장할 수 없어요. 적은 이유는 결과 공고에 그대로 나와요.',
+        confirmLabel: '강제로 개표하기',
+      },
+    });
+  }
   // 아직 할 수 없는 때에도 보여 주고, 언제 할 수 있는지 알려 준다
   if (can.cancel && (state === 'FROZEN' || state === 'OPEN' || state === 'CLOSED')) {
     steps.push({
@@ -133,7 +149,7 @@ function stepsOf(status: AdminStatus, can: ElectionCan): Step[] {
 }
 
 /**
- * 선거의 진행을 바꾸는 민감한 일: 조기 종료, 연장, 취소, 미개표 종결, 무효 처리, 선거인 제외.
+ * 선거의 진행을 바꾸는 민감한 일: 조기 종료, 연장, 취소, 강제 개표, 미개표 종결, 무효 처리, 선거인 제외.
  * 모두 이유를 받고 한 번 더 물은 뒤 실행한다. 승인자 수를 정해 둔 일은 요청만 남고, 다른 관리자가 승인해야 실행된다.
  */
 export function LifecyclePanel({ id, status, can }: LifecyclePanel.Props) {
@@ -175,7 +191,9 @@ export function LifecyclePanel({ id, status, can }: LifecyclePanel.Props) {
         <Notice tone={done.action ? 'accent' : 'positive'}>
           {done.action
             ? `${actionKindLabel(doneKind)} 요청을 남겼어요. 다른 관리자 ${done.action.requiredApprovals}명이 승인하면 실행돼요.`
-            : `${actionKindLabel(doneKind)}을(를) 실행했어요.`}
+            : doneKind === 'FORCE_TALLY'
+              ? '강제로 개표하기로 했어요. 개표 화면에서 이어서 진행해 주세요.'
+              : `${actionKindLabel(doneKind)}을(를) 실행했어요.`}
         </Notice>
       )}
       <ul className="m-0 flex list-none flex-col p-0">
