@@ -1,26 +1,116 @@
-@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css');
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 @import 'tailwindcss';
 
-@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *, .dark, .dark *));
+@theme {
+  --font-sans:
+    'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo',
+    'Noto Sans KR', 'Malgun Gothic', sans-serif;
 
-html {
-  @apply m-0;
-  font-family:
-    'Pretendard Variable',
-    Pretendard,
-    -apple-system,
-    BlinkMacSystemFont,
-    system-ui,
-    Roboto,
-    'Helvetica Neue',
-    'Segoe UI',
-    'Apple SD Gothic Neo',
-    'Noto Sans KR',
-    'Malgun Gothic',
-    'Apple Color Emoji',
-    'Segoe UI Emoji',
-    'Segoe UI Symbol',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  --color-bg: #f2f4f7;
+  --color-surface: #ffffff;
+  --color-ink: #171a1f;
+  --color-ink-soft: #2b3340;
+  --color-ink-muted: #4a5260;
+  --color-ink-2: #5a6270;
+  --color-ink-3: #8a94a3;
+
+  --color-accent: #2457e6;
+  --color-accent-strong: #1b45bd;
+  --color-accent-soft: #eaf0ff;
+  --color-accent-tint: #f3f6ff;
+  --color-focus: #9db6ff;
+
+  --color-positive: #0b6b43;
+  --color-positive-strong: #0e7a4d;
+  --color-positive-ink: #0a5a39;
+  --color-positive-soft: #e3f4ec;
+
+  --color-warning: #8a4b00;
+  --color-warning-ink: #6b3a00;
+  --color-warning-bar: #c77a14;
+  --color-warning-soft: #fff1dc;
+
+  --color-negative: #a8281f;
+  --color-negative-soft: #fde9e7;
+
+  --color-line: #eef1f5;
+  --color-line-strong: #e3e7ec;
+  --color-chip: #eef1f5;
+  --color-track: #e9ecf1;
+  --color-track-quorum: #c5cedd;
+  --color-knob: #aeb6c2;
+
+  --shadow-card: 0 1px 2px rgba(23, 26, 31, 0.04), 0 0 0 1px rgba(23, 26, 31, 0.03);
+  --shadow-cta: 0 8px 20px -10px rgba(36, 87, 230, 0.55);
+  --shadow-seg: 0 1px 2px rgba(23, 26, 31, 0.12);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-variant-numeric: tabular-nums;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    letter-spacing: -0.01em;
+    overflow-x: hidden;
+  }
+
+  * {
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  a,
+  button {
+    transition:
+      transform 0.12s ease,
+      filter 0.12s ease;
+  }
+
+  a:active,
+  button:not(:disabled):active {
+    transform: scale(0.98);
+    filter: brightness(0.96);
+  }
+
+  button {
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  ::placeholder {
+    color: var(--color-ink-3);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    a,
+    button {
+      transition: none;
+    }
+  }
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
