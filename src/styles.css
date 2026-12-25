@@ -116,3 +116,14 @@
     display: none;
   }
 }
+
+/* 드롭다운: 브라우저 기본 화살표는 오른쪽 끝에 붙으므로 직접 그리고 여백을 준다 */
+.select-chevron {
+  appearance: none;
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234e5968' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 6l4.5 4.5L12.5 6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 14px 14px;
+  text-overflow: ellipsis;
+}

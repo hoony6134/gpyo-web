@@ -79,6 +79,15 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
   const set = <K extends keyof ElectionForm>(key: K, value: ElectionForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   const picked = versions.choices.find((v) => v.id === form.groupVersionId);
+  // 분류로 거르면 그 분류의 사람만 선거인이 된다. 인원을 모르면(옛 응답) undefined
+  const category = form.categoryFilter.trim();
+  const electors = !picked
+    ? undefined
+    : !category
+      ? picked.memberCount
+      : picked.categories
+        ? (picked.categories.find((c) => c.category === category)?.count ?? 0)
+        : undefined;
   const candidates = candidatesOf(form);
   const openElectorate = form.electorateMode === 'OPEN';
   const total = electorateTotalOf(form);
@@ -86,10 +95,7 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     // 분류로 거르면 선거인 수가 명단 인원보다 적을 수 있다. 그때는 서버가 확정할 때 다시 확인한다.
-    const found = validateElectionForm(
-      form,
-      form.categoryFilter.trim() ? undefined : picked?.memberCount,
-    );
+    const found = validateElectionForm(form, electors);
     if (!org) found.unshift('선거를 만들 수 있는 단체가 없어요.');
     setErrors(found);
     setSubmitted(true);
@@ -612,7 +618,11 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                   {picked ? `${picked.groupName} v${picked.version}` : '—'}
                 </InfoRow>
                 <InfoRow label="선거인">
-                  {picked ? `${formatNumber(picked.memberCount)}명` : '—'}
+                  {electors !== undefined
+                    ? `${formatNumber(electors)}명${category ? ` (${category} 분류)` : ''}`
+                    : picked
+                      ? '확정할 때 정해져요'
+                      : '—'}
                 </InfoRow>
               </>
             )}

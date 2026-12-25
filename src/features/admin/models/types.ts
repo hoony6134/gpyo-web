@@ -333,6 +333,8 @@ export type GroupVersion = {
   contentHash: string;
   summary: string | null;
   createdAt: string;
+  /** 분류별 인원. 분류가 없는 명단이면 비어 있다 */
+  categories?: { category: string; count: number }[];
 };
 
 /** label 은 하우스 거주자 양식에서 그 칸이 있는 호실 (예: "A동 G315호") */

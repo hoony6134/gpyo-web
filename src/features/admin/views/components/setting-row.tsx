@@ -25,7 +25,7 @@ const chip =
   'bg-bg text-ink h-9 rounded-[10px] border-0 px-3 text-sm font-semibold whitespace-nowrap disabled:opacity-45';
 
 export function ChipSelect({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select className={cn(chip, 'pr-2', className)} {...props} />;
+  return <select className={cn(chip, 'select-chevron', className)} {...props} />;
 }
 
 /** "33 %" 처럼 숫자 하나를 받는 작은 입력 */

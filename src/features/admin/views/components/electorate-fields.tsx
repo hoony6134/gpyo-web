@@ -25,6 +25,7 @@ export function ElectorateFields({
   editing,
 }: ElectorateFields.Props) {
   const open = form.electorateMode === 'OPEN';
+  const categories = versions.find((v) => v.id === form.groupVersionId)?.categories ?? [];
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -93,11 +94,34 @@ export function ElectorateFields({
           </Field>
           {versionsError != null && <Notice tone="negative">{errorMessage(versionsError)}</Notice>}
           <Field label="분류 (선택)">
-            <TextField
-              value={form.categoryFilter}
-              onChange={(e) => set('categoryFilter', e.target.value)}
-              placeholder="예: G (명단의 분류 열이 이 값인 사람만)"
-            />
+            {categories.length > 0 ? (
+              <ChipSelect
+                value={form.categoryFilter}
+                onChange={(e) => set('categoryFilter', e.target.value)}
+                className="h-12 w-full"
+                aria-label="분류"
+              >
+                <option value="">명단 전체</option>
+                {/* 지금 값이 명단에 없는 분류면(명단을 바꿨을 때) 그대로 보여 준다 */}
+                {form.categoryFilter &&
+                  !categories.some((c) => c.category === form.categoryFilter) && (
+                    <option value={form.categoryFilter}>
+                      {form.categoryFilter} (이 명단에 없어요)
+                    </option>
+                  )}
+                {categories.map((c) => (
+                  <option key={c.category} value={c.category}>
+                    {c.category} ({formatNumber(c.count)}명)
+                  </option>
+                ))}
+              </ChipSelect>
+            ) : (
+              <TextField
+                value={form.categoryFilter}
+                onChange={(e) => set('categoryFilter', e.target.value)}
+                placeholder="예: G (명단의 분류 열이 이 값인 사람만)"
+              />
+            )}
           </Field>
           {editing && (
             <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
