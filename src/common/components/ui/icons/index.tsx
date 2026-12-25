@@ -44,6 +44,37 @@ export function CheckBadge({ className }: { className?: string }) {
   );
 }
 
+/** 시스템 관리자가 확인한 단체의 이름 옆에 붙인다. */
+export function VerifiedBadge({ size = 16, className }: { size?: number; className?: string }) {
+  return (
+    <svg
+      role="img"
+      aria-label="확인된 단체"
+      width={size}
+      height={size}
+      viewBox="0 0 20 20"
+      fill="none"
+      className={cn('inline-block shrink-0 align-[-3px]', className)}
+    >
+      <title>확인된 단체</title>
+      <path
+        d="M10 .8l2.2 1.6 2.7-.1.8 2.6 2.2 1.6-.9 2.5.9 2.6-2.2 1.6-.8 2.6-2.7-.1L10 17.5l-2.2-1.6-2.7.1-.8-2.6-2.2-1.6.9-2.6-.9-2.5 2.2-1.6.8-2.6 2.7.1L10 .8z"
+        fill="#2457E6"
+        stroke="#2457E6"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M6.6 9.4l2.4 2.4 4.4-4.7"
+        stroke="#fff"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function AlertBadge({ className }: { className?: string }) {
   return (
     <svg

@@ -7,6 +7,7 @@ export type ApiClient = {
   post<T>(path: string, body?: unknown): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
   patch<T>(path: string, body?: unknown): Promise<T>;
+  delete<T>(path: string): Promise<T>;
   postForm<T>(path: string, form: FormData): Promise<T>;
 };
 
@@ -49,6 +50,7 @@ export function createApiClient(opts: {
     post: (path, body) => send('POST', path, body ?? {}),
     put: (path, body) => send('PUT', path, body ?? {}),
     patch: (path, body) => send('PATCH', path, body ?? {}),
+    delete: (path) => send('DELETE', path),
     postForm: (path, form) => send('POST', path, form),
   };
 }

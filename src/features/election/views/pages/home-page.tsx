@@ -11,7 +11,7 @@ import {
   useTurnouts,
 } from '@/features/election/viewmodels';
 
-import { QuorumMeter } from '../components';
+import { OrgName, QuorumMeter } from '../components';
 
 export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
   const { data, isPending, isError, error } = useElections();
@@ -28,12 +28,14 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
   );
   // 개표 위원으로 지정된 선거. 공표 전까지 할 일(공개키 제출, 부분 복호화)이 있다.
   const asTrustee = list.filter((e) => e.trustee && e.status !== 'PUBLISHED');
+  // 내게 온 선거가 하나도 없으면 빈 화면 대신 투표를 만들어 보라고 권한다
+  const empty = !isPending && !isError && list.length === 0;
 
   return (
     <VoterShell tone="grouped" as="main">
       <div className="flex items-center justify-between">
-        <span className="text-ink-2 text-[15px] font-semibold">{userName}님</span>
-        <div className="flex items-center gap-4">
+        <span className="text-ink-2 min-w-0 truncate text-[15px] font-semibold">{userName}님</span>
+        <div className="flex shrink-0 items-center gap-4">
           {canManage && (
             <Link
               to="/admin"
@@ -43,6 +45,12 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
             </Link>
           )}
           <Link
+            to="/create"
+            className="text-accent flex h-11 items-center text-[15px] font-semibold no-underline"
+          >
+            투표 만들기
+          </Link>
+          <Link
             to="/verify"
             className="text-accent flex h-11 items-center text-[15px] font-semibold no-underline"
           >
@@ -50,11 +58,28 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
           </Link>
         </div>
       </div>
-      <h1 className="m-0 mt-2 text-[26px] leading-[35px] font-bold tracking-[-0.5px]">
-        지금 참여할 수 있는
-        <br />
-        {todo.length > 0 ? `투표가 ${todo.length}개 있어요` : '투표가 없어요'}
-      </h1>
+      {empty ? (
+        <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+          <img src="/img/clay_empty.svg" alt="" width={120} height={120} className="block" />
+          <h1 className="m-0 mt-4 text-[22px] leading-[30px] font-bold tracking-[-0.4px]">
+            아직 열린 투표가 없어요
+          </h1>
+          <p className="text-ink-2 m-0 mt-2 text-[15px] leading-[22px]">
+            내가 선거인인 투표가 열리면 여기에 보여요.
+            <br />
+            동아리나 모임의 투표를 직접 만들 수도 있어요.
+          </p>
+          <Link to="/create" className={buttonClass({ size: 'md', className: 'mt-6 px-7' })}>
+            투표 만들기
+          </Link>
+        </div>
+      ) : (
+        <h1 className="m-0 mt-2 text-[26px] leading-[35px] font-bold tracking-[-0.5px]">
+          지금 참여할 수 있는
+          <br />
+          {todo.length > 0 ? `투표가 ${todo.length}개 있어요` : '투표가 없어요'}
+        </h1>
+      )}
 
       {isPending && <CenterState loading />}
       {isError && <CenterState title="불러오지 못했어요" description={errorMessage(error)} />}
@@ -72,6 +97,7 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
                   </span>
                 </div>
                 <div className="flex flex-col gap-[7px]">
+                  <OrgName org={e.org} />
                   <span className="text-[19px] leading-[26px] font-bold tracking-[-0.3px]">
                     {e.title}
                   </span>
@@ -101,6 +127,7 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
             >
               <Card className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 flex-col gap-[7px]">
+                  <OrgName org={e.org} />
                   <span className="text-base leading-[22px] font-semibold">{e.title}</span>
                   <span className="text-ink-2 text-[13px] leading-[18px]">
                     {formatDateTime(e.closesAt)} 마감
@@ -189,6 +216,7 @@ function RestRow({ election: e }: { election: ElectionSummary }) {
       className="border-line text-ink flex items-center justify-between gap-3 border-b py-4 no-underline last:border-b-0"
     >
       <div className="flex min-w-0 flex-col gap-[5px]">
+        <OrgName org={e.org} />
         <span className="text-base leading-[22px] font-semibold">{e.title}</span>
         <span className="text-ink-2 text-[13px] leading-[18px]">
           {phase === 'upcoming'

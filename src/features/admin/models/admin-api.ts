@@ -2,8 +2,13 @@ import { type ApiClient } from '@/common/lib';
 
 import {
   type AdminStatus,
+  type AuditCheck,
+  type AuditPage,
   type CreateElectionInput,
+  type CreateGrantInput,
   type ElectionRef,
+  type GrantItem,
+  type GrantScope,
   type Group,
   type GroupVersion,
   type MembersPage,
@@ -20,6 +25,28 @@ export type RosterSource = { file: File } | { rows: RosterRow[] };
 
 export const adminApi = (api: ApiClient) => ({
   orgs: () => api.get<Org[]>('/orgs'),
+  /** 만든 사람이 그 단체의 관리자가 된다. 주소 이름(slug)은 서버가 정한다. */
+  createOrg: (name: string) => api.post<Org>('/orgs', { name }),
+  /** 시스템 관리자만: "확인된 단체" 표시를 붙이거나 뗀다. */
+  verifyOrg: (org: string) => api.post<Org>(`/orgs/${enc(org)}/verify`),
+  unverifyOrg: (org: string) => api.delete<Org>(`/orgs/${enc(org)}/verify`),
+
+  grants: (scope: GrantScope) =>
+    api.get<GrantItem[]>(
+      `/grants?resourceType=${scope.resourceType}` +
+        (scope.resourceId ? `&resourceId=${enc(scope.resourceId)}` : ''),
+    ),
+  createGrant: (input: CreateGrantInput) => api.post<GrantItem>('/grants', input),
+  revokeGrant: (id: string) => api.delete<null>(`/grants/${enc(id)}`),
+
+  /** 최근 것부터. electionId 가 없으면 전체(시스템 범위의 감사 열람 권한이 필요하다). */
+  audit: (o: { electionId?: string; before?: string; limit: number }) =>
+    api.get<AuditPage>(
+      `/audit?order=desc&limit=${o.limit}` +
+        (o.electionId ? `&electionId=${enc(o.electionId)}` : '') +
+        (o.before ? `&before=${enc(o.before)}` : ''),
+    ),
+  auditCheck: () => api.get<AuditCheck>('/audit/verify'),
   /** 학번으로 로그인한 적이 있는 사용자를 찾는다. */
   findUsers: (studentId: string) => api.get<UserRef[]>(`/users?studentId=${enc(studentId)}`),
 

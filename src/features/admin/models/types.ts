@@ -7,8 +7,73 @@ export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
 /** 서버가 받는 문항 유형 */
 export type ContestType = 'SINGLE' | 'YES_NO';
 
-/** GET /orgs 의 한 항목 */
-export type Org = { id: string; slug: string; name: string };
+/** GET /orgs 의 한 항목. `verified` 는 시스템 관리자가 확인한 단체라는 표시다. */
+export type Org = { id: string; slug: string; name: string; verified: boolean };
+
+// ── 권한과 감사 로그 ──
+
+export type GrantRole =
+  | 'SYSTEM_ADMIN'
+  | 'ORG_ADMIN'
+  | 'ELECTION_ADMIN'
+  | 'ROSTER_MANAGER'
+  | 'ELIGIBILITY_REVIEWER'
+  | 'TRUSTEE'
+  | 'OBSERVER'
+  | 'AUDITOR';
+
+/** 권한이 걸리는 범위. 이 화면은 시스템과 단체만 다룬다. */
+export type GrantScope =
+  | { resourceType: 'SYSTEM'; resourceId: null }
+  | { resourceType: 'ORGANIZATION'; resourceId: string };
+
+/** GET /grants 의 한 항목: 권한 부여와 받은 사람 */
+export type GrantItem = {
+  id: string;
+  userId: string;
+  /** role 과 permission 중 하나만 있다 */
+  role: GrantRole | null;
+  permission: string | null;
+  resourceType: string;
+  resourceId: string | null;
+  note?: string | null;
+  expiresAt: string | null;
+  /** 옛 서버는 주지 않는다 */
+  user?: { name: string; studentId: string | null };
+};
+
+/** POST /grants */
+export type CreateGrantInput = {
+  userId: string;
+  role: GrantRole;
+  resourceType: GrantScope['resourceType'];
+  resourceId?: string;
+  expiresAt?: string;
+};
+
+/** GET /audit 의 한 줄. 행위자는 내부 사용자 id 로만 적힌다(이름·학번은 없다). */
+export type AuditEntry = {
+  seq: string;
+  at: string;
+  actorId: string | null;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  detail: Record<string, unknown> | null;
+  prevHash: string;
+  hash: string;
+};
+
+/** `next` 는 다음 쪽을 읽을 때 넘길 값. 더 없으면 null */
+export type AuditPage = { items: AuditEntry[]; next: string | null };
+
+/** GET /audit/verify: 체인을 처음부터 다시 계산한 결과 */
+export type AuditCheck = {
+  ok: boolean;
+  count: number;
+  headHash: string;
+  brokenAtSeq: string | null;
+};
 
 /** GET /users?studentId= 의 한 항목 */
 export type UserRef = { id: string; name: string; email: string; studentId: string | null };

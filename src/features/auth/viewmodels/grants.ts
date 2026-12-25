@@ -11,6 +11,12 @@ const labels: Record<Role, string> = {
   AUDITOR: '감사',
 };
 
+export const roleName = (role: Role): string => labels[role];
+
+/** 내가 시스템 관리자인지 */
+export const isSystemAdmin = (grants: Grant[] | undefined): boolean =>
+  !!grants?.some((g) => g.role === 'SYSTEM_ADMIN' && g.resourceType === 'SYSTEM');
+
 /** 메뉴 아래에 보여 줄 내 역할 */
 export function roleLabel(grants: Grant[] | undefined): string {
   const role = grants?.find((g) => g.role)?.role;

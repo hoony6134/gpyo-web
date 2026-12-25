@@ -42,10 +42,15 @@ export type ElectionRules = {
   showQuorumProgress?: boolean;
 };
 
+/** 선거를 연 단체. `verified` 는 시스템 관리자가 확인한 단체라는 표시다. */
+export type ElectionOrg = { name: string; verified: boolean };
+
 /** GET /elections 의 한 항목 */
 export type ElectionSummary = {
   id: string;
   title: string;
+  /** 옛 서버는 주지 않는다 */
+  org?: ElectionOrg;
   status: ElectionStatus;
   opensAt: string;
   closesAt: string;
@@ -61,6 +66,8 @@ export type ElectionSummary = {
 export type ElectionInfo = {
   id: string;
   title: string;
+  /** 옛 서버는 주지 않는다 */
+  org?: ElectionOrg;
   /** 확정 전(초안)에는 null */
   election: ElectionJson | null;
   status: ElectionStatus;

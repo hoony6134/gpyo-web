@@ -243,9 +243,15 @@ async function fakeBackends() {
 
   const materialsOf = (e, i) => e.materials[i] ?? [];
   const voted = (e) => e.votedBase + e.issued.size;
+  // 선거를 연 단체. 대부분 확인된 단체이고, 하나는 확인 전이다.
+  const orgOf = (e) =>
+    e.id === 'e-wing'
+      ? { name: 'WING', verified: false }
+      : { name: '하우스연합회', verified: true };
   const summary = (e) => ({
     id: e.id,
     title: e.title,
+    org: orgOf(e),
     status: e.status,
     opensAt: e.opensAt,
     closesAt: e.closesAt,
@@ -446,6 +452,108 @@ async function fakeBackends() {
   const log = [];
   // 초안 만들기로 들어온 본문
   const created = [];
+  // 로그인한 사람의 권한과 단체, 권한 부여 목록, 감사 로그. 시나리오마다 바꿔 끼운다.
+  const orgAdminGrant = {
+    id: 'gr1',
+    userId: SESSION.user.id,
+    role: 'ORG_ADMIN',
+    permission: null,
+    resourceType: 'ORGANIZATION',
+    resourceId: 'org1',
+    expiresAt: null,
+  };
+  const systemAdminGrant = {
+    id: 'gr0',
+    userId: SESSION.user.id,
+    role: 'SYSTEM_ADMIN',
+    permission: null,
+    resourceType: 'SYSTEM',
+    resourceId: null,
+    expiresAt: null,
+  };
+  const people = {
+    u1: { name: SESSION.user.name, studentId: SESSION.user.studentId },
+    u2: { name: '나목련', studentId: '20245002' },
+    u3: { name: '도라지', studentId: '20245003' },
+  };
+  const access = {
+    orgAdminGrant,
+    systemAdminGrant,
+    // GET /me 의 grants
+    mine: [orgAdminGrant],
+    // true 면 선거 목록이 빈다 (첫 화면의 빈 상태)
+    noElections: false,
+    orgs: [
+      { id: 'org1', slug: 'house', name: '하우스연합회', verified: true },
+      { id: 'org-photo', slug: 'org-3f9a1c20be', name: '지스트 사진 동아리', verified: false },
+    ],
+    // GET /grants 가 돌려주는 부여 (범위별)
+    grants: [
+      orgAdminGrant,
+      {
+        id: 'gr2',
+        userId: 'u2',
+        role: 'ROSTER_MANAGER',
+        permission: null,
+        resourceType: 'ORGANIZATION',
+        resourceId: 'org1',
+        expiresAt: iso(24 * 30),
+      },
+      {
+        id: 'gr3',
+        userId: 'u3',
+        role: null,
+        permission: 'audit.view',
+        resourceType: 'ORGANIZATION',
+        resourceId: 'org1',
+        expiresAt: null,
+      },
+      systemAdminGrant,
+    ],
+    audit: [],
+    chainOk: true,
+  };
+  const isSystemAdmin = () => access.mine.some((g) => g.role === 'SYSTEM_ADMIN');
+  const record = (action, resourceType, resourceId, detail = null, actorId = SESSION.user.id) => {
+    const seq = access.audit.length + 1;
+    access.audit.push({
+      seq: String(seq),
+      at: iso(0, -(200 - seq) * 3),
+      actorId,
+      action,
+      resourceType,
+      resourceId,
+      detail,
+      prevHash: seq === 1 ? 'a1'.repeat(32) : access.audit[seq - 2].hash,
+      hash: (seq * 2654435761).toString(16).padStart(8, '0').repeat(8),
+    });
+  };
+  for (let i = 0; i < 44; i++) record('token.issue', 'ELECTION', 'e-g16', null, `voter${i}`);
+  record('org.create', 'ORGANIZATION', 'org1', { slug: 'house', grantId: 'gr1' });
+  record('grant.create', 'ORGANIZATION', 'org1', {
+    grantId: 'gr2',
+    userId: 'u2',
+    role: 'ROSTER_MANAGER',
+  });
+  record('roster.version.create', 'GROUP', 'g1', { version: 3, memberCount: 1283 }, 'u2');
+  record('election.create', 'ELECTION', 'e-g16', { orgId: 'org1' });
+  record('election.freeze', 'ELECTION', 'e-g16', {
+    electorate: 312,
+    rosterHash: 'c0ffee'.repeat(10),
+  });
+  record('election.close.denied', 'ELECTION', 'e-g16', null, 'cku3r9x0b0001s8d2q7n5m4zz');
+  record('token.issue', 'ELECTION', 'e-g16', null, 'cku3r9x0b0001s8d2q7n5m4zz');
+  record('org.verify', 'ORGANIZATION', 'org1', { slug: 'house' }, 'cksysadmin000000000000000a');
+  const initialAccess = JSON.stringify({ orgs: access.orgs, grants: access.grants });
+  const auditLength = access.audit.length;
+  /** 시나리오가 바꾼 권한·단체·기록을 처음으로 돌린다 */
+  access.reset = () => {
+    Object.assign(access, JSON.parse(initialAccess));
+    access.mine = [orgAdminGrant];
+    access.noElections = false;
+    access.chainOk = true;
+    access.audit.length = auditLength;
+  };
 
   function api(method, path, headers, body, query) {
     const auth = headers.authorization === `Bearer ${SESSION.token}`;
@@ -460,28 +568,141 @@ async function fakeBackends() {
       return [200, turnout(e)];
     }
     if (!auth) return [401, { code: 'UNAUTHENTICATED', message: '로그인이 필요해요.' }];
-    if (path === '/me')
+    if (path === '/me') return [200, { user: SESSION.user, grants: access.mine }];
+    if (path === '/orgs' && method === 'GET') return [200, access.orgs];
+    if (path === '/orgs' && method === 'POST') {
+      // gpyo-api 와 같은 규칙: 앞뒤 공백을 뺀 2~40자, 만든 사람이 관리자(시스템 관리자는 제외)
+      const name = String(body.name ?? '')
+        .trim()
+        .replace(/\s+/g, ' ');
+      if ([...name].length < 2 || [...name].length > 40)
+        return [
+          400,
+          { code: 'ORG_NAME_INVALID', message: '단체 이름은 2자 이상 40자 이하로 적어 주세요.' },
+        ];
+      if (name === '여섯 번째 단체')
+        return [403, { code: 'ORG_LIMIT', message: '한 사람이 만들 수 있는 단체는 5개까지예요.' }];
+      const org = {
+        id: `org${access.orgs.length + 1}`,
+        slug: 'org-7c41d09e2a',
+        name,
+        verified: false,
+      };
+      access.orgs.push(org);
+      if (!isSystemAdmin()) {
+        const grant = { ...orgAdminGrant, id: `gr-${org.id}`, resourceId: org.id };
+        access.mine = [...access.mine, grant];
+        access.grants.push(grant);
+      }
+      record('org.create', 'ORGANIZATION', org.id, { slug: org.slug });
+      return [201, org];
+    }
+    if ((r = m(/^\/orgs\/([^/]+)\/verify$/)) && (method === 'POST' || method === 'DELETE')) {
+      if (!isSystemAdmin())
+        return [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
+      const org = access.orgs.find((o) => o.id === r[1]);
+      if (!org) return notFound;
+      org.verified = method === 'POST';
+      record(org.verified ? 'org.verify' : 'org.unverify', 'ORGANIZATION', org.id, {
+        slug: org.slug,
+      });
+      return [200, org];
+    }
+    if (m(/^\/orgs\/[^/]+\/groups$/) && path !== '/orgs/org1/groups' && method === 'GET')
+      return [200, []];
+    if (path === '/users' && method === 'GET') {
+      const found = Object.entries(people).filter(
+        ([, p]) => p.studentId === query.get('studentId'),
+      );
+      return [
+        200,
+        found.map(([id, p]) => ({
+          id,
+          name: p.name,
+          email: `${id}@gm.gist.ac.kr`,
+          studentId: p.studentId,
+        })),
+      ];
+    }
+    if (path === '/grants' && method === 'GET') {
+      const type = query.get('resourceType');
+      const id = query.get('resourceId');
+      const may =
+        type === 'SYSTEM'
+          ? isSystemAdmin()
+          : isSystemAdmin() || access.mine.some((g) => g.resourceId === id);
+      if (!may) return [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
+      return [
+        200,
+        access.grants
+          .filter((g) => g.resourceType === type && g.resourceId === id)
+          .map((g) => ({ ...g, user: people[g.userId] })),
+      ];
+    }
+    if (path === '/grants' && method === 'POST') {
+      // 조직 관리자는 시스템 범위의 역할을 줄 수 없고, 자신보다 큰 권한도 줄 수 없다
+      if (body.userId === 'u3' && body.role === 'ORG_ADMIN')
+        return [
+          403,
+          { code: 'GRANT_EXCEEDS_OWN', message: '자신이 가진 것보다 큰 권한은 줄 수 없습니다.' },
+        ];
+      const grant = {
+        id: `gr${access.grants.length + 10}`,
+        userId: body.userId,
+        role: body.role ?? null,
+        permission: body.permission ?? null,
+        resourceType: body.resourceType,
+        resourceId: body.resourceId ?? null,
+        expiresAt: body.expiresAt ?? null,
+      };
+      access.grants.push(grant);
+      if (grant.userId === SESSION.user.id) access.mine = [...access.mine, grant];
+      record('grant.create', grant.resourceType, grant.resourceId, {
+        grantId: grant.id,
+        userId: grant.userId,
+        role: grant.role,
+      });
+      return [201, grant];
+    }
+    if ((r = m(/^\/grants\/([^/]+)$/)) && method === 'DELETE') {
+      const i = access.grants.findIndex((g) => g.id === r[1]);
+      if (i < 0) return notFound;
+      const [gone] = access.grants.splice(i, 1);
+      access.mine = access.mine.filter((g) => g.id !== gone.id);
+      record('grant.revoke', gone.resourceType, gone.resourceId, {
+        grantId: gone.id,
+        userId: gone.userId,
+      });
+      return [204, null];
+    }
+    if (path === '/audit/verify' && method === 'GET') {
+      if (!isSystemAdmin())
+        return [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
       return [
         200,
         {
-          user: SESSION.user,
-          grants: [
-            {
-              id: 'gr1',
-              userId: SESSION.user.id,
-              role: 'ORG_ADMIN',
-              permission: null,
-              resourceType: 'ORGANIZATION',
-              resourceId: 'org1',
-              expiresAt: null,
-            },
-          ],
+          ok: access.chainOk,
+          count: access.audit.length,
+          headHash: access.audit[access.audit.length - 1].hash,
+          brokenAtSeq: access.chainOk ? null : '17',
         },
       ];
-    if (path === '/orgs' && method === 'GET')
-      return [200, [{ id: 'org1', slug: 'house', name: '하우스연합회' }]];
+    }
+    if (path === '/audit' && method === 'GET') {
+      // 전체 기록은 시스템 범위의 권한이 있어야 하고, 선거별 기록은 그 선거의 관리자가 본다
+      const electionId = query.get('electionId');
+      if (!electionId && !isSystemAdmin())
+        return [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
+      const limit = Number(query.get('limit')) || 100;
+      const before = query.get('before');
+      let rows = access.audit.filter((x) => !electionId || x.resourceId === electionId);
+      if (query.get('order') === 'desc') rows = rows.slice().reverse();
+      if (before) rows = rows.filter((x) => Number(x.seq) < Number(before));
+      const items = rows.slice(0, limit);
+      return [200, { items, next: items.length === limit ? items[items.length - 1].seq : null }];
+    }
     if (path === '/elections' && method === 'GET')
-      return [200, [...elections.values()].map(summary)];
+      return [200, access.noElections ? [] : [...elections.values()].map(summary)];
     if (path === '/orgs/org1/groups' && method === 'GET') return [200, [group]];
     if (path === '/orgs/org1/elections' && method === 'POST') {
       created.push(body);
@@ -535,6 +756,7 @@ async function fakeBackends() {
           {
             id: e.id,
             title: e.title,
+            org: orgOf(e),
             // 확정 전에는 발급 키와 위원 키가 정해지지 않아 선거 정의가 없다
             election: e.status === 'DRAFT' ? null : e.election,
             contests: e.election.contests.map((c) => ({
@@ -699,7 +921,7 @@ async function fakeBackends() {
     const cors = {
       'access-control-allow-origin': WEB,
       'access-control-allow-headers': 'authorization, content-type, accept',
-      'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS',
+      'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     };
     await context.route(`${MATERIALS}/**`, async (route) => {
       const req = route.request();
@@ -753,7 +975,7 @@ async function fakeBackends() {
         return route.fulfill({
           status,
           headers: { ...cors, 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: status === 204 ? undefined : JSON.stringify(payload),
         });
       });
     }
@@ -762,6 +984,7 @@ async function fakeBackends() {
     attach,
     log,
     created,
+    access,
     elections,
     requests,
     c15Receipts,
@@ -834,6 +1057,12 @@ async function fakeBackends() {
     await page.waitForLoadState('networkidle');
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(150);
+    // 화면 전환(서서히 나타나기)이 끝난 모습을 찍는다. 시계를 멈춰 둔 탓에 전환이 끝나지 않고
+    // 투명한 채로 남는 일이 있어서, 돌고 있는 전환은 끝으로 보낸다.
+    await page.evaluate(() => {
+      for (const a of document.getAnimations())
+        if (a.effect?.getTiming().iterations !== Infinity) a.finish();
+    });
     const m = await page.evaluate(() => ({
       sw: document.documentElement.scrollWidth,
       iw: window.innerWidth,
@@ -1116,6 +1345,65 @@ async function fakeBackends() {
     await context.close();
   }
 
+  // ── 단체: 확인 표시, 빈 첫 화면, 단체 만들기 (390, 1280) ──
+  for (const [label, width, height] of [
+    ['390', 390, 844],
+    ['1280', 1280, 1040],
+  ]) {
+    const { context, page } = await open({ width, height });
+    const badge = page.getByRole('img', { name: '확인된 단체' });
+    await go(page, '/');
+    await page.getByText('제16대 G하우스장 선거').first().waitFor();
+    await page.getByRole('link', { name: '투표 만들기' }).waitFor();
+    if ((await badge.count()) === 0) problems.push('[org] 첫 화면에 확인 표시가 없어요');
+    // 확인 전인 단체(WING)의 선거에는 표시가 붙지 않는다
+    const wingRow = page.getByRole('link').filter({ hasText: 'WING 회장 선거' });
+    await wingRow.getByText('WING', { exact: true }).waitFor();
+    if (await wingRow.getByRole('img', { name: '확인된 단체' }).count())
+      problems.push('[org] 확인 전인 단체에 확인 표시가 붙었어요');
+    await shot(page, `org-${label}-01-home-verified`);
+    await go(page, '/elections/e-rule');
+    await badge.waitFor();
+    await shot(page, `org-${label}-02-detail-verified`);
+    await go(page, '/elections/e-wing');
+    await page.getByText('WING', { exact: true }).waitFor();
+    if (await badge.count())
+      problems.push('[org] 확인 전인 단체의 선거 상세에 확인 표시가 붙었어요');
+
+    // 내게 온 선거도, 관리하는 단체도 없는 사람
+    backends.access.noElections = true;
+    backends.access.mine = [];
+    await go(page, '/');
+    await page.getByRole('heading', { name: '아직 열린 투표가 없어요' }).waitFor();
+    if (await page.getByRole('link', { name: '관리', exact: true }).count())
+      problems.push('[org] 권한이 없는데 관리 링크가 보여요');
+    await shot(page, `org-${label}-03-home-empty`);
+    await page.getByRole('link', { name: '투표 만들기' }).last().click();
+    await page.getByRole('heading', { name: /투표를 열 단체를/ }).waitFor();
+    await shot(page, `org-${label}-04-create-org`);
+    await page.getByRole('button', { name: '단체 만들기' }).click();
+    await page.getByText('단체 이름을 2자 이상 적어 주세요.').waitFor();
+    await page.getByLabel('단체 이름').fill('여섯 번째 단체');
+    await page.getByRole('button', { name: '단체 만들기' }).click();
+    await page.getByText('한 사람이 만들 수 있는 단체는 5개까지예요.').waitFor();
+    await shot(page, `org-${label}-04b-create-org-limit`);
+    await page.getByLabel('단체 이름').fill('  지스트 보드게임 동아리 ');
+    await page.getByRole('button', { name: '단체 만들기' }).click();
+    // 만든 사람이 관리자가 되고, 명단부터 만들도록 관리 화면으로 간다
+    await page.getByRole('heading', { name: '명단을 만들어 주세요' }).waitFor();
+    const made = backends.access.orgs[backends.access.orgs.length - 1];
+    if (made.name !== '지스트 보드게임 동아리')
+      problems.push(`[org] 만든 단체의 이름: ${JSON.stringify(made.name)}`);
+    if (!backends.access.mine.some((g) => g.role === 'ORG_ADMIN' && g.resourceId === made.id))
+      problems.push('[org] 단체를 만들었는데 관리자 권한이 없어요');
+    await shot(page, `org-${label}-05-after-create`);
+    // 이제 관리하는 단체가 있으므로 "투표 만들기"는 새 선거 화면으로 간다
+    await go(page, '/create');
+    await page.getByText('투표 규칙을 정해 주세요').waitFor();
+    backends.access.reset();
+    await context.close();
+  }
+
   // ── 관리자 (1280, 390) ──
   for (const [label, width, height] of [
     ['1280', 1280, 1040],
@@ -1234,8 +1522,53 @@ async function fakeBackends() {
       if (after !== before - 1) problems.push(`[approvals] 처리되지 않았다 (${label})`);
       await shot(page, `admin-${label}-06c-approvals-decided`);
     }
+    // 권한과 감사 로그: 단체 관리자
     await go(page, '/admin/access');
+    await page.getByText('나목련').waitFor();
+    await page.getByLabel('감사 로그를 볼 범위').selectOption('e-g16');
+    await page.getByText('선거를 확정했어요').waitFor();
+    if (await page.getByRole('heading', { name: '단체', exact: true }).count())
+      problems.push('[access] 시스템 관리자가 아닌데 단체 목록이 보여요');
     await shot(page, `admin-${label}-07-access`);
+    {
+      const give = page.getByRole('button', { name: '권한 주기' });
+      await page.getByLabel('학번', { exact: true }).fill('20249999');
+      await give.click();
+      await page.getByText(/찾지 못했어요/).waitFor();
+      // 서버가 403 으로 거부하면 무엇이 안 되는지 알려 준다
+      await page.getByLabel('학번', { exact: true }).fill('20245003');
+      await give.click();
+      await page.getByText('내가 가진 것보다 큰 권한은 줄 수 없어요.').waitFor();
+      await shot(page, `admin-${label}-07b-access-refused`);
+      await page.getByLabel('역할', { exact: true }).selectOption('ELECTION_ADMIN');
+      await give.click();
+      await page.getByText('도라지님에게 선거 관리자 역할을 줬어요.').waitFor();
+      const revoke = page.getByRole('button', { name: '도라지 선거 관리자 회수' });
+      await revoke.waitFor();
+      await shot(page, `admin-${label}-07c-access-granted`);
+      page.once('dialog', (d) => d.accept());
+      await revoke.click();
+      await revoke.waitFor({ state: 'detached' });
+      const calls = backends.log.filter((c) => c.to === 'api' && c.path.startsWith('/v1/grants'));
+      if (calls[calls.length - 1]?.method !== 'GET' || !calls.some((c) => c.method === 'DELETE'))
+        problems.push('[access] 회수한 뒤에 목록을 새로 받지 않았어요');
+    }
+    // 시스템 관리자: 단체 확인 표시, 전체 기록, 체인 확인
+    backends.access.mine = [backends.access.orgAdminGrant, backends.access.systemAdminGrant];
+    await go(page, '/admin/access');
+    await page.getByRole('heading', { name: '단체', exact: true }).waitFor();
+    await page.getByRole('button', { name: '지스트 사진 동아리 확인 표시 붙이기' }).click();
+    await page.getByRole('button', { name: '지스트 사진 동아리 확인 표시 떼기' }).waitFor();
+    if (!backends.access.orgs.find((o) => o.id === 'org-photo').verified)
+      problems.push('[access] 확인 표시가 서버에 반영되지 않았어요');
+    await page.getByRole('button', { name: '체인 확인' }).click();
+    await page.getByText('이상 없음').waitFor();
+    await page.getByRole('button', { name: '이전 50줄 더 보기' }).click();
+    await page.getByText('#1', { exact: true }).waitFor();
+    await page.getByLabel('권한을 볼 범위').selectOption('SYSTEM');
+    await page.getByRole('cell', { name: '시스템 관리자', exact: true }).waitFor();
+    await shot(page, `admin-${label}-07d-access-system`);
+    backends.access.reset();
     await context.close();
   }
 

@@ -36,7 +36,7 @@ import {
   useTurnout,
 } from '@/features/election/viewmodels';
 
-import { MaterialLinks, QueryState, QuorumMeter } from '../components';
+import { MaterialLinks, OrgName, QueryState, QuorumMeter } from '../components';
 
 export function DetailPage({ id }: DetailPage.Props) {
   const navigate = useNavigate();
@@ -79,7 +79,8 @@ export function DetailPage({ id }: DetailPage.Props) {
               : `${formatDateTime(detail.closesAt)} 마감`}
         </span>
       </div>
-      <PageTitle className="mt-2.5">{election.title}</PageTitle>
+      <OrgName org={detail.org} className="mt-2.5 text-sm leading-5" />
+      <PageTitle className={detail.org ? 'mt-1' : 'mt-2.5'}>{election.title}</PageTitle>
 
       {turnout && (
         <Card className="mt-5 flex flex-col gap-3.5">
