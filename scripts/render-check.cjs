@@ -306,6 +306,143 @@ async function fakeBackends() {
     ],
   });
   const notFound = [404, { code: 'NOT_FOUND', message: '찾을 수 없어요.' }];
+
+  // 이의신청과 수동 승인 (gpyo-api 의 src/requests). mine: 로그인한 사람(u1)이 선거마다 낸 가장 최근 신청
+  const reviewItem = (id, e, applicant, kind, reason, createdAt, decision = {}) => ({
+    id,
+    kind,
+    reason,
+    status: 'PENDING',
+    createdAt,
+    decidedAt: null,
+    note: null,
+    electionId: e.id,
+    electionTitle: e.title,
+    electionStatus: e.status,
+    closesAt: e.closesAt,
+    applicant,
+    mine: false,
+    approvable: e.status === 'OPEN' || e.status === 'FROZEN',
+    decidedBy: null,
+    ...decision,
+  });
+  const person = (studentId, name) => ({ name, studentId, email: `${studentId}@gm.gist.ac.kr` });
+  const requests = {
+    mine: new Map(),
+    inbox: [
+      reviewItem(
+        'rq1',
+        g,
+        person('20255017', '윤새봄'),
+        'NOT_ON_ROSTER',
+        '1월 5일에 G하우스로 입사했어요. 입사 확인서는 하우스 사무실에 냈어요.',
+        iso(-2, -10),
+      ),
+      reviewItem(
+        'rq2',
+        g,
+        person('20235044', '남궁하늘바다'),
+        'WRONG_CATEGORY',
+        '지난 학기에 I하우스에서 G하우스로 옮겼는데 명단에는 아직 I하우스로 되어 있는 것 같아요.\n방은 G동 412호예요.',
+        iso(-1, -25),
+      ),
+      reviewItem('rq3', g, person('20245090', '도하람'), 'OTHER', '복학했어요.', iso(-3), {
+        status: 'APPROVED',
+        approvable: false,
+        decidedAt: iso(-2, -40),
+        note: '복학 확인했어요.',
+        decidedBy: '이선관',
+      }),
+      reviewItem('rq4', g, person('20225031', '모은결'), 'NOT_ON_ROSTER', '넣어 주세요.', iso(-4), {
+        status: 'REJECTED',
+        approvable: false,
+        decidedAt: iso(-3, -30),
+        note: 'G하우스 거주자 명단에 없어요. 소속 하우스 선거를 확인해 주세요.',
+        decidedBy: '이선관',
+      }),
+      reviewItem(
+        'rq5',
+        closed,
+        person('20255061', '선우진'),
+        'NOT_ON_ROSTER',
+        '명부에 없다고 나와요.',
+        iso(-19),
+      ),
+    ],
+  };
+  function requestsApi(method, path, body) {
+    let r;
+    if (path === '/eligibility-requests' && method === 'GET') return [200, requests.inbox];
+    if (
+      (r = path.match(
+        /^\/elections\/([^/]+)\/eligibility-requests(?:\/([^/]+))?(?:\/(approve|reject))?$/,
+      ))
+    ) {
+      const e = elections.get(r[1]);
+      if (!e) return notFound;
+      const mine = requests.mine.get(e.id) ?? null;
+      if (r[2] === 'me' && method === 'GET') {
+        const open = e.status === 'OPEN' || e.status === 'FROZEN';
+        const blockedBy = e.eligible
+          ? 'ALREADY_ELIGIBLE'
+          : !open
+            ? 'REQUESTS_CLOSED'
+            : mine?.status === 'PENDING'
+              ? 'REQUEST_PENDING'
+              : null;
+        return [
+          200,
+          {
+            electionTitle: e.title,
+            status: e.status,
+            eligible: e.eligible,
+            canRequest: blockedBy === null,
+            blockedBy,
+            deadline: e.closesAt,
+            request: mine,
+          },
+        ];
+      }
+      if (!r[2] && method === 'POST') {
+        if (mine?.status === 'PENDING')
+          return [409, { code: 'REQUEST_PENDING', message: '이미 접수된 신청이 있습니다.' }];
+        const created = {
+          id: `rq-me-${e.id}`,
+          kind: body.kind ?? 'NOT_ON_ROSTER',
+          reason: body.reason,
+          status: 'PENDING',
+          createdAt: NOW.toISOString(),
+          decidedAt: null,
+          note: null,
+        };
+        requests.mine.set(e.id, created);
+        return [201, created];
+      }
+      const item = requests.inbox.find((x) => x.id === r[2] && x.electionId === e.id);
+      if (item && r[3] && method === 'POST') {
+        if (item.status !== 'PENDING')
+          return [409, { code: 'REQUEST_ALREADY_DECIDED', message: '이미 처리된 신청입니다.' }];
+        const approve = r[3] === 'approve';
+        Object.assign(item, {
+          status: approve ? 'APPROVED' : 'REJECTED',
+          approvable: false,
+          decidedAt: NOW.toISOString(),
+          note: body.note || null,
+          decidedBy: SESSION.user.name,
+        });
+        // 시간순이 아니라 "대기 먼저, 처리한 것은 최근 순"으로 준다
+        requests.inbox.splice(requests.inbox.indexOf(item), 1);
+        requests.inbox.splice(requests.inbox.filter((x) => x.status === 'PENDING').length, 0, item);
+        if (approve) e.electorate += 1;
+        return [
+          200,
+          { id: item.id, status: item.status, ...(approve ? { electorate: e.electorate } : {}) },
+        ];
+      }
+      return notFound;
+    }
+    return null;
+  }
   const log = [];
   // 초안 만들기로 들어온 본문
   const created = [];
@@ -373,6 +510,7 @@ async function fakeBackends() {
     }
     if (m(/^\/groups\/g1\/versions\/\d+\/members/))
       return [200, { items: members, total: 1283, page: 1, pageSize: 50 }];
+    if ((r = requestsApi(method, path, body))) return r;
     if ((r = m(/^\/elections\/([^/]+)\/trustees\/me\/key$/)) && method === 'POST') {
       const e = elections.get(r[1]);
       if (!e || e.trusteeIndex === null) return notFound;
@@ -625,6 +763,7 @@ async function fakeBackends() {
     log,
     created,
     elections,
+    requests,
     c15Receipts,
     trusteeKey: (e, i) => ({
       format: 'gpyo-trustee-key/v1',
@@ -862,6 +1001,38 @@ async function fakeBackends() {
     await go(page, '/elections/e-rule/not-eligible');
     await page.getByText('하우스연합회 운영세칙 개정 투표').waitFor();
     await shot(page, 'voter-10-not-eligible');
+    // 이의신청: 보내기 → 접수됨 → 반려(다시 보낼 수 있음) → 승인(투표하러 가기)
+    {
+      const send = page.getByRole('button', { name: '이의신청 보내기' });
+      if (!(await send.isDisabled())) problems.push('[request] 내용 없이 보낼 수 있다');
+      await page.getByRole('button', { name: '소속이 달라요' }).click();
+      await page
+        .getByLabel('자세한 내용')
+        .fill('1월 5일에 G하우스로 입사했어요.\n명부에는 아직 없는 것 같아요.');
+      await send.click();
+      await page.getByRole('heading', { name: /접수됐어요/ }).waitFor();
+      await shot(page, 'voter-10b-request-pending');
+      const sent = backends.requests.mine.get('e-rule');
+      if (sent?.kind !== 'WRONG_CATEGORY' || !sent.reason.startsWith('1월 5일'))
+        problems.push(`[request] 보낸 내용이 다르다: ${JSON.stringify(sent)}`);
+      Object.assign(sent, {
+        status: 'REJECTED',
+        decidedAt: NOW.toISOString(),
+        note: '하우스연합회 회원 명단에 없어요. 소속 하우스의 입사 확인서를 사무실에 내 주세요.',
+      });
+      await go(page, '/elections/e-rule/not-eligible');
+      await page.getByRole('heading', { name: /반려됐어요/ }).waitFor();
+      await page.getByRole('button', { name: '다시 보내기' }).waitFor();
+      await shot(page, 'voter-10c-request-rejected');
+      Object.assign(sent, { status: 'APPROVED', note: '입사 확인했어요.' });
+      backends.elections.get('e-rule').eligible = true;
+      await go(page, '/elections/e-rule/not-eligible');
+      await page.getByRole('heading', { name: /승인됐어요/ }).waitFor();
+      await shot(page, 'voter-10d-request-approved');
+      await page.getByRole('link', { name: '투표하러 가기' }).click();
+      await page.getByRole('button', { name: '투표하기' }).waitFor();
+      backends.requests.mine.delete('e-rule');
+    }
     backends.elections.get('e-rule').eligible = true;
 
     // 찬반 선거: 선택지에 붙은 자료, 긴 제목
@@ -936,6 +1107,11 @@ async function fakeBackends() {
     await page.getByRole('radio').first().check({ force: true });
     await checkMaterialLinks(page, 'voter-1280-04c-ballot-yes-no', 2);
     await shot(page, 'voter-1280-04c-ballot-yes-no');
+    backends.elections.get('e-rule').eligible = false;
+    await go(page, '/elections/e-rule/not-eligible');
+    await page.getByRole('button', { name: '이의신청 보내기' }).waitFor();
+    await shot(page, 'voter-1280-10-not-eligible');
+    backends.elections.get('e-rule').eligible = true;
     backends.elections.get('e-rule').issued.delete(SESSION.token);
     await context.close();
   }
@@ -1031,7 +1207,33 @@ async function fakeBackends() {
     await page.getByRole('heading', { name: '개표 위원 1명이 더 필요해요' }).waitFor();
     await shot(page, `admin-${label}-05-tally`);
     await go(page, '/admin/approvals');
+    await page.getByRole('heading', { name: '수동 승인' }).waitFor();
+    await page.getByText('윤새봄').waitFor();
     await shot(page, `admin-${label}-06-approvals`);
+    // 수동 승인: 1280 에서는 승인, 390 에서는 반려(이유가 있어야 눌린다)
+    {
+      const approve = label === '1280';
+      const before = backends.requests.inbox.filter((x) => x.status === 'PENDING').length;
+      const row = page
+        .getByRole('listitem')
+        .filter({ hasText: approve ? '윤새봄' : '남궁하늘바다' });
+      await row.getByRole('button', { name: approve ? '승인' : '반려', exact: true }).click();
+      const confirm = row.getByRole('button', {
+        name: approve ? '승인하고 명부에 추가' : '반려하기',
+      });
+      if (!approve && !(await confirm.isDisabled()))
+        problems.push('[approvals] 이유 없이 반려할 수 있다');
+      await row
+        .getByRole('textbox')
+        .fill(approve ? '입사 확인했어요.' : '아직 I하우스 거주자로 확인돼요.');
+      await shot(page, `admin-${label}-06b-approvals-deciding`);
+      await confirm.click();
+      await row.getByText(approve ? '승인' : '반려', { exact: true }).waitFor();
+      await confirm.waitFor({ state: 'detached' });
+      const after = backends.requests.inbox.filter((x) => x.status === 'PENDING').length;
+      if (after !== before - 1) problems.push(`[approvals] 처리되지 않았다 (${label})`);
+      await shot(page, `admin-${label}-06c-approvals-decided`);
+    }
     await go(page, '/admin/access');
     await shot(page, `admin-${label}-07-access`);
     await context.close();

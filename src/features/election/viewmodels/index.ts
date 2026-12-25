@@ -23,4 +23,5 @@ export { box } from './clients';
 export * from './election-view';
 export * from './use-board';
 export * from './use-elections';
+export * from './use-eligibility';
 export * from './use-vote';

@@ -1,4 +1,5 @@
 export { AdminLayout } from './pages/admin-layout';
+export { ApprovalReviewPage } from './pages/approvals-page';
 export { DashboardPage } from './pages/dashboard-page';
 export { ElectionFormPage } from './pages/election-form-page';
 export { ElectionsPage } from './pages/elections-page';
