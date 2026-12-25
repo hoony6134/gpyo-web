@@ -1,4 +1,5 @@
 import { type ApiClient } from '@/common/lib';
+import { type ElectionResult } from '@/features/election/models';
 
 import {
   type AdminStatus,
@@ -6,7 +7,9 @@ import {
   type AuditPage,
   type CreateElectionInput,
   type CreateGrantInput,
+  type ElectionDeleted,
   type ElectionRef,
+  type TrusteesResult,
   type GrantItem,
   type GrantScope,
   type Group,
@@ -108,11 +111,12 @@ export const adminApi = (api: ApiClient) => ({
     api.patch<ElectionRef>(`/elections/${enc(id)}`, input),
   /** 순서가 위원 번호가 된다. 다시 지정하면 이미 낸 공개키는 지워진다. */
   setTrustees: (id: string, userIds: string[]) =>
-    api.put<ElectionRef>(`/elections/${enc(id)}/trustees`, { userIds }),
+    api.put<TrusteesResult>(`/elections/${enc(id)}/trustees`, { userIds }),
+  /** 초안 파기. 확정한 뒤에는 409 */
+  deleteElection: (id: string) => api.delete<ElectionDeleted>(`/elections/${enc(id)}`),
   submitTrusteeKey: (id: string, pub: { h: string; pok: { c: string; z: string } }) =>
     api.post<ElectionRef>(`/elections/${enc(id)}/trustees/me/key`, pub),
   freeze: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/freeze`),
-  close: (id: string) => api.post<ElectionRef>(`/elections/${enc(id)}/close`),
   status: (id: string) => api.get<AdminStatus>(`/elections/${enc(id)}/admin`),
   tally: (id: string) => api.post<TallyProgress>(`/elections/${enc(id)}/tally`),
   tallyPreview: (id: string) => api.get<TallyPreview>(`/elections/${enc(id)}/tally`),

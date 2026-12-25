@@ -6,14 +6,23 @@ import {
   type MaterialKind,
   isMaterial,
   parseMaterial,
+  safeMaterials,
 } from '@/common/utils';
 import {
+  type AdminStatus,
+  type ApprovalKind,
+  type ApprovalRules,
+  type BallotType,
   type CreateElectionInput,
   type OptionInput,
   type RankedDenominator,
   type RankedTieBreak,
   type TurnoutVisibility,
+  type WinRule,
+  type WinRuleKind,
+  MAX_APPROVERS,
 } from '@/features/admin/models';
+import { MAX_MILESTONES, MILESTONE_LABEL_MAX, milestonesOf } from '@/features/election/viewmodels';
 
 /** 화면에서 고르는 안건 유형 */
 export type FormContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
@@ -25,13 +34,82 @@ export const rankedMaxCandidates = (abstain: boolean) => (abstain ? 15 : 16);
 /** 참고 자료 한 줄의 입력값. 제목과 주소가 모두 비어 있으면 없는 줄로 친다. */
 export type MaterialDraft = { kind: MaterialKind; title: string; url: string };
 
+/**
+ * 다자 승인을 거는 행위 묶음. 화면에서는 한 줄이 한 묶음이고, 서버에는 행위마다 같은 수를 보낸다.
+ */
+export const APPROVAL_GROUPS = [
+  { key: 'manual', label: '이의신청을 승인해 명부에 넣기', kinds: ['MANUAL_APPROVAL'] },
+  {
+    key: 'roster',
+    label: '확정한 뒤에 명부를 고치거나 선거인 제외하기',
+    kinds: ['ROSTER_CHANGE_AFTER_FREEZE'],
+  },
+  { key: 'extend', label: '투표 기간 연장', kinds: ['EXTEND'] },
+  { key: 'close', label: '조기 종료와 취소', kinds: ['EARLY_CLOSE', 'CANCEL'] },
+  { key: 'void', label: '미개표 종결과 무효 처리', kinds: ['CLOSE_UNOPENED', 'INVALIDATE'] },
+  { key: 'voters', label: '누가 아직 투표하지 않았는지 보기', kinds: ['EXPORT_VOTER_LIST'] },
+] as const satisfies readonly { key: string; label: string; kinds: readonly ApprovalKind[] }[];
+export type ApprovalGroupKey = (typeof APPROVAL_GROUPS)[number]['key'];
+
+/** 발의한 사람 말고 승인해 줄 수 있는 사람 수의 상한 */
+export const MAX_OTHER_APPROVERS = MAX_APPROVERS - 1;
+
+/**
+ * 발의한 사람 말고 더 필요한 승인 수. 서버(gpyo-api 의 approvalsBeyondProposer)와 같은 계산이다.
+ * 설정에 없으면 0 = 혼자 처리.
+ */
+export function otherApproversOf(rules: ApprovalRules | undefined, kind: ApprovalKind): number {
+  const n = rules?.[kind];
+  if (typeof n !== 'number' || !Number.isInteger(n) || n <= 1) return 0;
+  const capped = Math.min(n, MAX_APPROVERS);
+  return rules?.countProposer === true ? capped - 1 : capped;
+}
+
+/**
+ * 화면의 "다른 승인자 수"를 서버 설정으로. 발의자를 한 명으로 세는 방식(countProposer)으로 보내서
+ * 0명(혼자 처리)부터 4명까지 빠짐없이 고를 수 있게 한다.
+ */
+export function approvalRulesOf(approvals: Record<ApprovalGroupKey, number>): ApprovalRules {
+  const rules: ApprovalRules = { countProposer: true };
+  for (const g of APPROVAL_GROUPS) {
+    const others = Math.max(0, Math.min(MAX_OTHER_APPROVERS, Math.trunc(approvals[g.key] || 0)));
+    for (const kind of g.kinds) rules[kind] = others + 1;
+  }
+  return rules;
+}
+
+/** 안건 유형별로 고를 수 있는 당선·가결 기준. 첫 번째가 기본값이다. */
+export const WIN_RULE_CHOICES: Record<
+  'SINGLE' | 'YES_NO',
+  { value: WinRuleKind; label: string }[]
+> = {
+  SINGLE: [
+    { value: 'PLURALITY', label: '가장 많이 얻은 후보' },
+    { value: 'MAJORITY_VALID', label: '유효 투표의 과반' },
+    { value: 'MAJORITY_CAST', label: '투표한 사람의 과반' },
+    { value: 'MAJORITY_ELECTORATE', label: '전체 선거인의 과반' },
+  ],
+  YES_NO: [
+    { value: 'MAJORITY_VALID', label: '유효 투표의 과반' },
+    { value: 'MAJORITY_CAST', label: '투표한 사람의 과반' },
+    { value: 'MAJORITY_ELECTORATE', label: '전체 선거인의 과반' },
+    { value: 'TWO_THIRDS_VALID', label: '유효 투표의 3분의 2 이상' },
+  ],
+};
+
 /** 선거 설정 화면의 입력값 */
 export type ElectionForm = {
   title: string;
   opensAt: string; // datetime-local
   closesAt: string;
+  /** SECRET: 비밀투표, OPEN: 기명투표 */
+  ballotType: BallotType;
   contestTitle: string;
   contestType: FormContestType;
+  /** 당선·가결 기준. 안건 유형마다 따로 둔다 */
+  winRule: Record<'SINGLE' | 'YES_NO', WinRuleKind>;
+  /** 찬반이 묻는 것: 안건이면 가결·부결, 후보면 당선·낙선 */
+  yesNoSubject: 'MOTION' | 'CANDIDATE';
   optionsText: string;
   /**
    * 후보별 참고 자료. 후보를 직접 적는 유형(1명 선택, 순위 선택)과 찬반을 따로 두고,
@@ -46,7 +124,16 @@ export type ElectionForm = {
   categoryFilter: string;
   quorumEnabled: boolean;
   quorumPct: number;
+  /** 투표율 마일스톤. 입력하는 동안에는 글자 그대로 둔다 */
+  milestones: MilestoneDraft[];
   allowEarlyClose: boolean;
+  extensionEnabled: boolean;
+  /** 연장할 수 있는 횟수 (1–10) */
+  extensionMax: number;
+  /** 투표자 명단(누가 투표했는지) 추출을 허용할지 */
+  voterListEnabled: boolean;
+  /** 발의한 사람 말고 더 필요한 승인자 수 (0 = 혼자 처리) */
+  approvals: Record<ApprovalGroupKey, number>;
   errorLimitEnabled: boolean;
   errorLimitPct: number;
   revote: boolean;
@@ -59,6 +146,34 @@ export type ElectionForm = {
   turnoutRefreshMin: number;
 };
 
+export { MAX_MILESTONES };
+
+/** 마일스톤 한 줄의 입력값 */
+export type MilestoneDraft = { percent: string; label: string };
+
+/** 마일스톤 한 줄에서 잘못된 곳. 없으면 null. 서버(gpyo-api 의 parseMilestones)와 같은 규칙이다. */
+export function milestoneIssue(m: MilestoneDraft, all: MilestoneDraft[] = [m]): string | null {
+  const text = m.percent.trim();
+  if (!text) return '투표율을 적어 주세요.';
+  if (!/^\d{1,3}(\.\d)?$/.test(text)) return '투표율은 소수 첫째 자리까지 숫자로 적어 주세요.';
+  const percent = Number(text);
+  if (!(percent > 0 && percent <= 100)) return '투표율은 0보다 크고 100 이하여야 해요.';
+  if (all.filter((x) => Number(x.percent.trim()) === percent).length > 1)
+    return '같은 투표율의 마일스톤이 또 있어요.';
+  if ([...m.label.trim()].length > MILESTONE_LABEL_MAX)
+    return `이름은 ${MILESTONE_LABEL_MAX}자까지 적을 수 있어요.`;
+  return null;
+}
+
+/** 서버에 보내는 마일스톤: 낮은 것부터, 이름이 비면 뺀다 */
+export const milestonesToSend = (drafts: MilestoneDraft[]) =>
+  drafts
+    .map((m) => ({
+      percent: Number(m.percent.trim()),
+      ...(m.label.trim() ? { label: m.label.trim() } : {}),
+    }))
+    .sort((a, b) => a.percent - b.percent);
+
 const local = (d: dayjs.Dayjs) => d.format('YYYY-MM-DDTHH:mm');
 
 /** 하우스장 선거 프리셋에 맞춘 기본값. 투표율 페이지는 "만들지 않음"이 기본이다. */
@@ -68,8 +183,11 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     title: '',
     opensAt: local(start),
     closesAt: local(start.hour(20)),
+    ballotType: 'SECRET',
     contestTitle: '',
     contestType: 'SINGLE',
+    winRule: { SINGLE: 'PLURALITY', YES_NO: 'MAJORITY_VALID' },
+    yesNoSubject: 'MOTION',
     optionsText: '',
     materials: { SINGLE: [], YES_NO: [] },
     rankedDenominator: 'continuing',
@@ -78,7 +196,12 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     categoryFilter: '',
     quorumEnabled: true,
     quorumPct: 33,
+    milestones: [],
     allowEarlyClose: false,
+    extensionEnabled: false,
+    extensionMax: 1,
+    voterListEnabled: true,
+    approvals: { manual: 0, roster: 0, extend: 0, close: 0, void: 0, voters: 0 },
     errorLimitEnabled: true,
     errorLimitPct: 10,
     revote: false,
@@ -185,6 +308,8 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
     else if (candidates.length > max) errors.push(`순위 선택은 후보를 ${max}명까지 둘 수 있어요.`);
   } else if (candidates.length < (form.contestType === 'YES_NO' ? 2 : 1))
     errors.push('후보(선택지)를 한 줄에 하나씩 적어 주세요.');
+  if (form.contestType === 'RANKED' && form.ballotType === 'OPEN')
+    errors.push('순위 선택은 비밀투표에서만 쓸 수 있어요. 안건 유형이나 투표 방식을 바꿔 주세요.');
   if (new Set(candidates).size !== candidates.length) errors.push('같은 선택지가 두 번 있어요.');
   const badMaterials = candidates.filter((_, i) =>
     materialDraftsOf(form, i).some((m) => materialIssue(m)),
@@ -193,6 +318,23 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
   if (!form.groupVersionId.trim()) errors.push('명단 버전을 골라 주세요.');
   if (form.quorumEnabled && !(form.quorumPct > 0 && form.quorumPct <= 100))
     errors.push('개표 기준은 1–100% 사이여야 해요.');
+  if (form.milestones.length > MAX_MILESTONES)
+    errors.push(`마일스톤은 ${MAX_MILESTONES}개까지 둘 수 있어요.`);
+  else if (form.milestones.some((m) => milestoneIssue(m, form.milestones)))
+    errors.push('마일스톤을 확인해 주세요.');
+  if (form.extensionEnabled && !form.quorumEnabled)
+    errors.push('연장은 개표 기준이 있는 선거에서만 쓸 수 있어요.');
+  if (
+    form.extensionEnabled &&
+    !(Number.isInteger(form.extensionMax) && form.extensionMax >= 1 && form.extensionMax <= 10)
+  )
+    errors.push('연장 횟수는 1–10회 사이여야 해요.');
+  if (
+    Object.values(form.approvals).some(
+      (n) => !Number.isInteger(n) || n < 0 || n > MAX_OTHER_APPROVERS,
+    )
+  )
+    errors.push(`다른 승인자 수는 0–${MAX_OTHER_APPROVERS}명 사이여야 해요.`);
   // 인원이 적으면 실시간 갱신으로 방금 누가 투표했는지 짐작할 수 있다 (DESIGN 8.7)
   if (
     form.turnoutVisibility !== 'NONE' &&
@@ -238,25 +380,117 @@ export function toCreateInput(form: ElectionForm): CreateElectionInput {
                 tieBreak: form.rankedTieBreak,
               },
             }
-          : {}),
+          : { winRule: winRuleOf(form) }),
       },
     ],
     rules: {
       quorum: { enabled: form.quorumEnabled, turnoutPct: form.quorumPct },
       allowEarlyClose: form.allowEarlyClose,
       onShortfall: 'COMMITTEE',
-      extension: { enabled: false, max: 0 },
+      extension: form.extensionEnabled
+        ? { enabled: true, max: form.extensionMax }
+        : { enabled: false, max: 0 },
+      voterList: { enabled: form.voterListEnabled },
       errorLimitPct: form.errorLimitEnabled ? form.errorLimitPct : null,
       revote: form.revote,
       abstain: form.abstain,
       shuffleOptions: form.shuffle,
       objectionHours: form.objectionEnabled ? form.objectionHours : null,
       showQuorumProgress: form.showQuorumProgress,
+      milestones: milestonesToSend(form.milestones),
     },
     groupVersionId: form.groupVersionId.trim(),
     ...(form.categoryFilter.trim() ? { categoryFilter: form.categoryFilter.trim() } : {}),
     turnoutVisibility: form.turnoutVisibility,
     turnoutRefreshMin: form.turnoutRefreshMin,
-    ballotType: 'SECRET',
+    ballotType: form.ballotType,
+    approvalRules: approvalRulesOf(form.approvals),
+  };
+}
+
+function winRuleOf(form: ElectionForm): WinRule {
+  if (form.contestType === 'YES_NO')
+    return { kind: form.winRule.YES_NO, subject: form.yesNoSubject };
+  return { kind: form.contestType === 'SINGLE' ? form.winRule.SINGLE : 'PLURALITY' };
+}
+
+const isChoice = (type: 'SINGLE' | 'YES_NO', kind: unknown): kind is WinRuleKind =>
+  WIN_RULE_CHOICES[type].some((c) => c.value === kind);
+
+/**
+ * 저장된 초안을 설정 화면의 입력값으로 되돌린다. 초안 고치기에서 쓴다.
+ * 이 화면이 다루는 것은 문항 하나다. 문항이 여럿이면 첫 문항만 읽는다.
+ */
+export function formFromStatus(status: AdminStatus): ElectionForm {
+  const base = defaultElectionForm();
+  const contest = status.contests[0];
+  const type: FormContestType =
+    contest?.type === 'YES_NO' ? 'YES_NO' : contest?.type === 'RANKED' ? 'RANKED' : 'SINGLE';
+  const slot = materialSlot(type);
+  const ranked = (contest?.ranked ?? {}) as {
+    allowBlank?: unknown;
+    denominator?: unknown;
+    tieBreak?: unknown;
+  };
+  const options = contest?.options ?? [];
+  const candidates = options.filter((o) => o.label !== ABSTAIN);
+  const rules = status.rules ?? {};
+  const win = (contest?.winRule ?? {}) as { kind?: unknown; subject?: unknown };
+  const drafts = candidates.map((o) =>
+    safeMaterials(o.detail?.materials).map((m) => ({ kind: m.kind, title: m.title, url: m.url })),
+  );
+  const approvals = { ...base.approvals };
+  for (const g of APPROVAL_GROUPS)
+    approvals[g.key] = Math.min(
+      MAX_OTHER_APPROVERS,
+      Math.max(...g.kinds.map((k) => otherApproversOf(status.approvalRules, k))),
+    );
+  return {
+    ...base,
+    title: status.title,
+    opensAt: local(dayjs(status.opensAt)),
+    closesAt: local(dayjs(status.closesAt)),
+    ballotType: status.ballotType === 'OPEN' ? 'OPEN' : 'SECRET',
+    contestTitle: contest && contest.title !== status.title ? contest.title : '',
+    contestType: type,
+    optionsText: type === 'YES_NO' ? '' : candidates.map((o) => o.label).join('\n'),
+    materials: { ...base.materials, [slot]: drafts },
+    winRule: {
+      ...base.winRule,
+      ...(type !== 'RANKED' && isChoice(type, win.kind) ? { [type]: win.kind } : {}),
+    },
+    rankedDenominator:
+      ranked.denominator === 'valid' || ranked.denominator === 'counted'
+        ? ranked.denominator
+        : base.rankedDenominator,
+    rankedTieBreak: ranked.tieBreak === 'lookback' ? 'lookback' : base.rankedTieBreak,
+    yesNoSubject: win.subject === 'CANDIDATE' ? 'CANDIDATE' : 'MOTION',
+    groupVersionId: status.groupVersionId ?? '',
+    categoryFilter: status.categoryFilter ?? '',
+    quorumEnabled: rules.quorum?.enabled === true,
+    quorumPct: rules.quorum?.turnoutPct ?? base.quorumPct,
+    milestones: milestonesOf(rules).map((m) => ({
+      percent: String(m.percent),
+      label: m.label ?? '',
+    })),
+    allowEarlyClose: rules.allowEarlyClose === true,
+    extensionEnabled: rules.extension?.enabled === true,
+    extensionMax:
+      rules.extension?.enabled && Number.isInteger(rules.extension.max) && rules.extension.max! >= 1
+        ? Math.min(rules.extension.max!, 10)
+        : base.extensionMax,
+    voterListEnabled: rules.voterList?.enabled !== false,
+    approvals,
+    errorLimitEnabled: rules.errorLimitPct != null,
+    errorLimitPct: rules.errorLimitPct ?? base.errorLimitPct,
+    revote: rules.revote === true,
+    abstain:
+      type === 'RANKED' ? ranked.allowBlank === true : options.some((o) => o.label === ABSTAIN),
+    shuffle: rules.shuffleOptions === true,
+    objectionEnabled: rules.objectionHours != null,
+    objectionHours: rules.objectionHours ?? base.objectionHours,
+    showQuorumProgress: rules.showQuorumProgress !== false,
+    turnoutVisibility: status.turnoutVisibility,
+    turnoutRefreshMin: status.turnoutRefreshMin,
   };
 }

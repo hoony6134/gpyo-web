@@ -74,6 +74,7 @@ export function useReviewDecision() {
     onSettled: (_data, _error, { item }) =>
       Promise.all([
         qc.invalidateQueries({ queryKey: ['eligibility-inbox'] }),
+        qc.invalidateQueries({ queryKey: ['election-requests', item.electionId] }),
         qc.invalidateQueries({ queryKey: ['admin-status', item.electionId] }),
       ]),
   });

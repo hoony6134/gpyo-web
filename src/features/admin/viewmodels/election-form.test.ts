@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { type AdminStatus } from '@/features/admin/models';
+
 import {
   type MaterialDraft,
+  APPROVAL_GROUPS,
+  approvalRulesOf,
   candidatesOf,
   defaultElectionForm,
+  formFromStatus,
   materialDraftsOf,
   materialIssue,
+  milestoneIssue,
+  otherApproversOf,
   optionsOf,
   toCreateInput,
   validateElectionForm,
@@ -269,5 +276,179 @@ describe('선거 설정', () => {
         ['기권', []],
       ]);
     });
+  });
+});
+
+describe('기명투표, 당선 기준, 연장, 다자 승인', () => {
+  it('기본은 비밀투표이고 혼자 처리하며, 고른 방식과 기준을 그대로 보낸다', () => {
+    const base = toCreateInput(filled());
+    expect(base.ballotType).toBe('SECRET');
+    expect(base.contests[0].winRule).toEqual({ kind: 'PLURALITY' });
+    expect(base.rules.extension).toEqual({ enabled: false, max: 0 });
+    expect(base.rules.voterList).toEqual({ enabled: true });
+    for (const g of APPROVAL_GROUPS)
+      for (const kind of g.kinds) expect(otherApproversOf(base.approvalRules, kind)).toBe(0);
+
+    const open = toCreateInput({
+      ...filled(),
+      ballotType: 'OPEN',
+      contestType: 'YES_NO',
+      yesNoSubject: 'CANDIDATE',
+      winRule: { SINGLE: 'PLURALITY', YES_NO: 'TWO_THIRDS_VALID' },
+      quorumEnabled: true,
+      extensionEnabled: true,
+      extensionMax: 3,
+      voterListEnabled: false,
+    });
+    expect(open.ballotType).toBe('OPEN');
+    expect(open.contests[0].winRule).toEqual({ kind: 'TWO_THIRDS_VALID', subject: 'CANDIDATE' });
+    expect(open.rules.extension).toEqual({ enabled: true, max: 3 });
+    expect(open.rules.voterList).toEqual({ enabled: false });
+  });
+
+  it('다른 승인자 수는 발의자를 한 명으로 세는 방식으로 보내서 0명부터 4명까지 고를 수 있다', () => {
+    const approvals = { ...defaultElectionForm().approvals, extend: 1, close: 4, voters: 9 };
+    const rules = approvalRulesOf(approvals);
+    expect(rules.countProposer).toBe(true);
+    expect(rules.EXTEND).toBe(2);
+    expect(rules.EARLY_CLOSE).toBe(5);
+    expect(rules.CANCEL).toBe(5);
+    expect(rules.MANUAL_APPROVAL).toBe(1);
+    // 상한(4명)을 넘는 값은 깎는다
+    expect(rules.EXPORT_VOTER_LIST).toBe(5);
+    expect(otherApproversOf(rules, 'EXTEND')).toBe(1);
+    expect(otherApproversOf(rules, 'CANCEL')).toBe(4);
+    expect(otherApproversOf(rules, 'MANUAL_APPROVAL')).toBe(0);
+    // 발의자를 세지 않는 설정(서버 기본)은 적힌 수가 그대로 다른 승인자 수다
+    expect(otherApproversOf({ EXTEND: 2 }, 'EXTEND')).toBe(2);
+    expect(otherApproversOf({ EXTEND: 1 }, 'EXTEND')).toBe(0);
+    expect(otherApproversOf(undefined, 'EXTEND')).toBe(0);
+  });
+
+  it('연장은 개표 기준이 있어야 하고, 횟수와 승인자 수는 범위 안이어야 한다', () => {
+    const errors = (over: object) => validateElectionForm({ ...filled(), ...over }, 100);
+    expect(errors({ extensionEnabled: true, quorumEnabled: false })).toContain(
+      '연장은 개표 기준이 있는 선거에서만 쓸 수 있어요.',
+    );
+    expect(errors({ extensionEnabled: true, quorumEnabled: true, extensionMax: 0 })).toContain(
+      '연장 횟수는 1–10회 사이여야 해요.',
+    );
+    expect(errors({ extensionEnabled: true, quorumEnabled: true, extensionMax: 2 })).toEqual([]);
+    expect(
+      errors({ approvals: { ...defaultElectionForm().approvals, extend: 5 } }).some((e) =>
+        e.startsWith('다른 승인자 수는'),
+      ),
+    ).toBe(true);
+  });
+
+  it('저장한 초안을 다시 열면 같은 입력값이 되고, 그대로 저장하면 같은 설정이 된다', () => {
+    const form = {
+      ...filled(),
+      ballotType: 'OPEN' as const,
+      contestTitle: '하우스장으로 누구를 선택하시겠어요?',
+      winRule: { SINGLE: 'MAJORITY_CAST' as const, YES_NO: 'MAJORITY_VALID' as const },
+      categoryFilter: 'G',
+      quorumEnabled: true,
+      quorumPct: 40,
+      allowEarlyClose: true,
+      extensionEnabled: true,
+      extensionMax: 2,
+      voterListEnabled: false,
+      approvals: { ...defaultElectionForm().approvals, extend: 2, roster: 1 },
+      revote: true,
+      turnoutVisibility: 'PUBLIC' as const,
+      turnoutRefreshMin: 60,
+    };
+    const withLinks = withMaterials(form, 0, [
+      { kind: 'POLICY', title: '정책자료집', url: 'https://example.org/p.pdf' },
+    ]);
+    const input = toCreateInput(withLinks);
+    const status = {
+      id: 'e1',
+      orgId: 'o1',
+      title: input.title,
+      status: 'DRAFT',
+      opensAt: input.opensAt,
+      closesAt: input.closesAt,
+      contests: input.contests.map((c) => ({
+        title: c.title,
+        type: c.type,
+        winRule: c.winRule,
+        options: (c.options ?? []).map((o) => ({
+          label: o.label,
+          number: o.number ?? null,
+          detail: o.detail ?? null,
+        })),
+      })),
+      rules: input.rules,
+      groupVersionId: input.groupVersionId,
+      categoryFilter: input.categoryFilter ?? null,
+      turnoutVisibility: input.turnoutVisibility,
+      turnoutRefreshMin: input.turnoutRefreshMin,
+      ballotType: input.ballotType,
+      approvalRules: input.approvalRules,
+    } as unknown as AdminStatus;
+    const reopened = formFromStatus(status);
+    expect(reopened.ballotType).toBe('OPEN');
+    expect(reopened.optionsText).toBe('김하늘\n박바다');
+    expect(reopened.approvals.extend).toBe(2);
+    expect(materialDraftsOf(reopened, 0)).toEqual([
+      { kind: 'POLICY', title: '정책자료집', url: 'https://example.org/p.pdf' },
+    ]);
+    expect(toCreateInput(reopened)).toEqual(input);
+  });
+});
+
+describe('투표율 마일스톤 입력', () => {
+  const base = filled;
+
+  it('개표 기준 없이도 마일스톤을 보낼 수 있고, 낮은 것부터 정리한다', () => {
+    const form = {
+      ...base(),
+      quorumEnabled: false,
+      milestones: [
+        { percent: '75', label: ' 총투표 성립 ' },
+        { percent: '33.3', label: '' },
+      ],
+    };
+    expect(validateElectionForm(form)).toEqual([]);
+    const { rules } = toCreateInput(form);
+    expect(rules.quorum.enabled).toBe(false);
+    expect(rules.milestones).toEqual([{ percent: 33.3 }, { percent: 75, label: '총투표 성립' }]);
+  });
+
+  it('마일스톤이 없으면 빈 목록을 보낸다', () => {
+    expect(toCreateInput(base()).rules.milestones).toEqual([]);
+  });
+
+  it('한 줄의 잘못을 알려 준다', () => {
+    const issue = (percent: string, label = '') => milestoneIssue({ percent, label });
+    expect(issue('50')).toBeNull();
+    expect(issue('0.1')).toBeNull();
+    expect(issue('100')).toBeNull();
+    expect(issue('')).toBe('투표율을 적어 주세요.');
+    expect(issue('0')).toBe('투표율은 0보다 크고 100 이하여야 해요.');
+    expect(issue('100.1')).toBe('투표율은 0보다 크고 100 이하여야 해요.');
+    expect(issue('33.33')).toBe('투표율은 소수 첫째 자리까지 숫자로 적어 주세요.');
+    expect(issue('절반')).toBe('투표율은 소수 첫째 자리까지 숫자로 적어 주세요.');
+    expect(issue('-5')).toBe('투표율은 소수 첫째 자리까지 숫자로 적어 주세요.');
+    expect(issue('50', '가'.repeat(20))).toBeNull();
+    expect(issue('50', '가'.repeat(21))).toBe('이름은 20자까지 적을 수 있어요.');
+    const twice = [
+      { percent: '50', label: '' },
+      { percent: '50.0', label: '' },
+    ];
+    expect(milestoneIssue(twice[0], twice)).toBe('같은 투표율의 마일스톤이 또 있어요.');
+  });
+
+  it('잘못된 마일스톤이나 여섯 개째는 저장을 막는다', () => {
+    expect(
+      validateElectionForm({ ...base(), milestones: [{ percent: '', label: '목표' }] }),
+    ).toEqual(['마일스톤을 확인해 주세요.']);
+    const six = Array.from({ length: 6 }, (_, i) => ({ percent: String(i + 1), label: '' }));
+    expect(validateElectionForm({ ...base(), milestones: six })).toEqual([
+      '마일스톤은 5개까지 둘 수 있어요.',
+    ]);
+    expect(validateElectionForm({ ...base(), milestones: six.slice(0, 5) })).toEqual([]);
   });
 });

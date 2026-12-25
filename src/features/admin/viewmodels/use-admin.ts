@@ -72,7 +72,37 @@ export function useCreateElection() {
   });
 }
 
-export type ElectionAction = 'freeze' | 'close' | 'tally' | 'publish';
+/** 초안을 고친다. 확정한 뒤에는 서버가 거절한다. */
+export function useUpdateElection(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateElectionInput) => client.updateElection(id, input),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['elections'] }),
+        qc.invalidateQueries({ queryKey: ['election', id] }),
+        qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+      ]),
+  });
+}
+
+/** 초안 파기. 지우고 나면 그 선거의 화면은 더 볼 수 없으므로 목록만 새로 읽는다. */
+export function useDeleteDraft(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => client.deleteElection(id),
+    onSuccess: () => {
+      for (const key of ['election', 'admin-status', 'election-actions', 'grants', 'electorate'])
+        qc.removeQueries({ queryKey: key === 'grants' ? ['grants', 'ELECTION', id] : [key, id] });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ['elections'] }),
+        qc.invalidateQueries({ queryKey: ['election-actions', 'inbox'] }),
+      ]);
+    },
+  });
+}
+
+export type ElectionAction = 'freeze' | 'tally' | 'publish';
 
 /**
  * 확정·조기 종료·집계·공표. 끝나면 관련 조회를 새로 받는다.
@@ -103,6 +133,7 @@ export function useElectionAction(id: string) {
         qc.invalidateQueries({ queryKey: ['admin-status', id] }),
         qc.invalidateQueries({ queryKey: ['tally-preview', id] }),
         qc.invalidateQueries({ queryKey: ['result', id] }),
+        qc.invalidateQueries({ queryKey: ['tally', id] }),
       ]),
   });
   return { ...mutation, verifying };
@@ -149,11 +180,13 @@ export function useAssignTrustees(id: string) {
       }
       if (new Set(users.map((u) => u.id)).size !== users.length)
         throw new Error('같은 사람이 두 번 들어 있어요.');
-      await client.setTrustees(
+      const result = await client.setTrustees(
         id,
         users.map((u) => u.id),
       );
-      return users;
+      // 번호가 바뀐 위원은 낸 공개키가 지워져서 다시 내야 한다
+      const resubmit = users.filter((u) => result.resubmit?.includes(u.id)).map((u) => u.name);
+      return { users, resubmit };
     },
     onSettled: () =>
       Promise.all([

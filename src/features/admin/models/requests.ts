@@ -22,9 +22,22 @@ export type ReviewItem = {
   /** 지금 승인할 수 있는지 */
   approvable: boolean;
   decidedBy: string | null;
+  /** 지금까지 모인 승인 수. 옛 서버는 주지 않는다 */
+  approvals?: number;
+  /** 명부에 넣는 데 필요한 승인자 수 (선거 설정) */
+  requiredApprovals?: number;
+  /** 내가 이미 승인했고 다른 심사자를 기다리는 중 */
+  approvedByMe?: boolean;
 };
 
-export type ReviewDecision = { id: string; status: ReviewStatus; electorate?: number };
+/** status 가 PENDING 이면 승인이 더 필요하다 */
+export type ReviewDecision = {
+  id: string;
+  status: ReviewStatus;
+  approvals?: number;
+  requiredApprovals?: number;
+  electorate?: number;
+};
 
 export const REVIEW_NOTE_MAX = 500;
 

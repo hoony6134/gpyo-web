@@ -16,5 +16,6 @@ export * from './roster-admin';
 export * from './use-access';
 export * from './use-admin';
 export * from './use-house-import';
+export * from './use-lifecycle';
 export * from './use-requests';
 export * from './role-matrix';

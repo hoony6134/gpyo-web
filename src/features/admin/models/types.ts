@@ -1,7 +1,13 @@
 // gpyo-api 의 관리용 요청·응답을 손으로 옮긴 타입 (gpyo-docs/API.md, gpyo-api/src 의 DTO).
 import { type Material } from '@/common/utils';
+import { type BallotType, type Extension, type WinRuleKind } from '@/features/election/models';
 
-export type { Material };
+import { type ApprovalRules } from './lifecycle';
+
+export type { BallotType, Extension, Material, WinRuleKind };
+
+/** 당선·가결 기준. subject 는 찬반 문항이 안건(가결·부결)인지 후보(당선·낙선)인지 */
+export type WinRule = { kind: WinRuleKind; subject?: 'MOTION' | 'CANDIDATE' };
 
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
 /** 서버가 받는 문항 유형 */
@@ -130,12 +136,16 @@ export type ElectionRulesInput = {
   allowEarlyClose: boolean;
   onShortfall: 'COMMITTEE';
   extension: { enabled: boolean; max: number };
+  /** 참여 현황(누가 투표권을 받았는지) 보기를 허용할지 */
+  voterList: { enabled: boolean };
   errorLimitPct: number | null;
   revote: boolean;
   abstain: boolean;
   shuffleOptions: boolean;
   objectionHours: number | null;
   showQuorumProgress: boolean;
+  /** 투표율 마일스톤. 보여 주기만 하고 개표를 막지 않는다 */
+  milestones: { percent: number; label?: string }[];
 };
 
 /** `detail.materials` 는 후보에 붙이는 참고 자료 링크다. 없으면 `detail` 을 보내지 않는다. */
@@ -146,18 +156,29 @@ export type CreateElectionInput = {
   title: string;
   opensAt: string;
   closesAt: string;
-  contests: { title: string; type: ContestType; options: OptionInput[]; ranked?: RankedInput }[];
+  contests: {
+    title: string;
+    type: ContestType;
+    options: OptionInput[];
+    ranked?: RankedInput;
+    winRule?: WinRule;
+  }[];
   rules: ElectionRulesInput;
   groupVersionId: string;
   categoryFilter?: string;
   turnoutVisibility: TurnoutVisibility;
   /** 0 = 실시간, -1 = 마감 후에만 */
   turnoutRefreshMin: number;
-  ballotType: 'SECRET';
+  ballotType: BallotType;
+  approvalRules: ApprovalRules;
 };
 
 /** 선거를 만들거나 상태를 바꾸는 요청의 응답 */
 export type ElectionRef = { id: string; status: string };
+/** PUT /elections/:id/trustees: resubmit 은 번호가 바뀌어 공개키를 다시 내야 하는 위원의 사용자 id */
+export type TrusteesResult = ElectionRef & { resubmit?: string[] };
+/** DELETE /elections/:id: 초안과 함께 지운 것의 수 */
+export type ElectionDeleted = { id: string; deleted: true; trustees: number; trusteeKeys: number };
 
 /**
  * POST /elections/:id/tally 의 응답. 게시판 검증이 한 요청에 끝나지 않으면 `verifying` 이 온다(HTTP 202).
@@ -189,6 +210,9 @@ export type AdminStatus = {
   contests: {
     title: string;
     type: string;
+    winRule?: unknown;
+    /** 순위 선택 문항의 설정. 다른 유형에는 없다 */
+    ranked?: unknown;
     options: {
       label: string;
       number: number | null;
@@ -199,6 +223,14 @@ export type AdminStatus = {
     quorum?: { enabled?: boolean; turnoutPct?: number };
     allowEarlyClose?: boolean;
     errorLimitPct?: number | null;
+    extension?: { enabled?: boolean; max?: number; maxMinutes?: number };
+    voterList?: { enabled?: boolean };
+    revote?: boolean;
+    abstain?: boolean;
+    shuffleOptions?: boolean;
+    objectionHours?: number | null;
+    showQuorumProgress?: boolean;
+    milestones?: unknown;
   };
   groupVersionId: string | null;
   categoryFilter: string | null;
@@ -215,6 +247,22 @@ export type AdminStatus = {
   /** 투표함이 알려 준 상태. TALLIED 면 위원 전원이 복호화를 냈다는 뜻 */
   boxStatus: string | null;
   trustees: TrusteeStatus[];
+  // 아래는 옛 서버가 주지 않는다
+  ballotType?: BallotType;
+  approvalRules?: ApprovalRules;
+  extensions?: Extension[];
+  /** 취소·미개표 종결·무효 처리한 시각과 사유 */
+  endedAt?: string | null;
+  endedReason?: string | null;
+  /** 개표 기준 충족을 확인해 복호화 제출을 연 시각 */
+  tallyReleasedAt?: string | null;
+  /** 확정 뒤 제외한 선거인 수 */
+  /** 확정한 뒤 명부를 비운 상태. 명부가 다시 생길 때까지 투표가 열리지 않는다 */
+  electorateEmpty?: boolean;
+  excluded?: number | null;
+  quorumPct?: number | null;
+  /** 지금 투표율이 개표 기준을 넘었는지. 기준이 없거나 확정 전이면 null */
+  quorumMet?: boolean | null;
 };
 
 export type RosterRow = { studentId: string; name: string; email?: string; category?: string };
