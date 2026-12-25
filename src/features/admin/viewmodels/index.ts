@@ -1,5 +1,6 @@
 export {
   type AdminStatus,
+  type ElectionVisibility,
   type Group,
   type GroupVersion,
   type Member,

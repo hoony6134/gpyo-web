@@ -29,6 +29,7 @@ import {
   isAbstain,
   isOpenBallot,
   isOpenElectorate,
+  isRestricted,
   isThreshold,
   keyModeLine,
   lastExtension,
@@ -44,6 +45,8 @@ import {
   useLocalVote,
   useMyOpenBallot,
   useTurnout,
+  visibilityLabel,
+  visibilityOf,
 } from '@/features/election/viewmodels';
 
 import { KeyFingerprint, MaterialLinks, OrgName, QueryState, QuorumMeter } from '../components';
@@ -164,6 +167,9 @@ export function DetailPage({ id }: DetailPage.Props) {
               <span className="text-warning">명부에 없어요</span>
             )}
           </InfoRow>
+        )}
+        {isRestricted(detail) && (
+          <InfoRow label="공개 범위">{visibilityLabel(visibilityOf(detail))}</InfoRow>
         )}
         {extended && (
           <InfoRow label="원래 마감">

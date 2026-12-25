@@ -18,6 +18,7 @@ export {
   type ElectionRules,
   type ElectionStatus,
   type ElectionSummary,
+  type ElectionVisibility,
   type ElectorateMode,
   type InvalidImpact,
   type ParticipantSummary,
@@ -44,3 +45,4 @@ export * from './use-elections';
 export * from './use-eligibility';
 export * from './use-open-ballot';
 export * from './use-vote';
+export * from './visibility';

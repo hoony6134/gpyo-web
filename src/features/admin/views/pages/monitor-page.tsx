@@ -37,10 +37,12 @@ import {
   milestonesOf,
   phaseOf,
   quorumPctOf,
+  shareNote,
   statusBadge,
+  visibilityOf,
 } from '@/features/election';
 
-import { KeygenStatus, LifecyclePanel, StatTile } from '../components';
+import { KeygenStatus, LifecyclePanel, StatTile, VisibilityCard } from '../components';
 
 const headline: Record<string, string> = {
   DRAFT: '위원을 지정하고 확정해 주세요',
@@ -149,7 +151,9 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                 params={{ id }}
                 className={buttonClass({ variant: 'secondary', size: 'sm' })}
               >
-                공개 투표율 페이지
+                {shareNote(visibilityOf(status), status.turnoutVisibility, openElectorate)
+                  ? '투표율 페이지'
+                  : '공개 투표율 페이지'}
               </Link>
             )}
           </>
@@ -440,6 +444,7 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
               <span className="text-ink-2 text-sm">끝난 선거예요. 더 할 일이 없어요.</span>
             )}
           </Card>
+          <VisibilityCard id={id} status={status} canEdit={can.edit} />
           <LifecyclePanel id={id} status={status} can={can} />
         </div>
       </div>

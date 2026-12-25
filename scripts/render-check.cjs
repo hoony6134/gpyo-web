@@ -27,6 +27,7 @@ const {
   houseServers,
 } = require('./render-check-house.cjs');
 const { rosterBackend, rosterScenario } = require('./render-check-roster.cjs');
+const { visibilityGate, visibilityScenario } = require('./render-check-visibility.cjs');
 
 const root = resolve(__dirname, '..');
 const args = process.argv.slice(2);
@@ -127,6 +128,8 @@ async function fakeBackends() {
       keys: new Set([0, 1, 2]),
       decrypted: new Set(),
       turnoutVisibility: 'ELECTORATE',
+      // 선거의 공개 범위 (gpyo-api 의 Election.visibility). 따로 주지 않으면 누구나 본다
+      visibility: 'PUBLIC',
       electorate: 312,
       votedBase: 0,
       // 선택지 순서대로 붙인 참고 자료 (gpyo-api 의 Option.detail.materials)
@@ -242,6 +245,22 @@ async function fakeBackends() {
     turnoutVisibility: 'PUBLIC',
     electorate: 24,
     votedBase: 9,
+  });
+  // 선거인과 관리자에게만 공개한 선거. 선거 목록의 다른 장면을 건드리지 않게 목록에는 넣지 않는다.
+  await make('e-club', '사진 동아리 회장 선거', 'OPEN', iso(-3), iso(9), ['한빛', '기권'], {
+    visibility: 'ELECTORATE',
+    turnoutVisibility: 'PUBLIC',
+    electorate: 42,
+    votedBase: 17,
+    unlisted: true,
+  });
+  // 로그인한 사용자에게만 공개한 선거
+  await make('e-members', '학과 학생회 임원 선거', 'OPEN', iso(-3), iso(9), ['한솔', '기권'], {
+    visibility: 'MEMBERS',
+    turnoutVisibility: 'PUBLIC',
+    electorate: 64,
+    votedBase: 21,
+    unlisted: true,
   });
   const c15 = await make(
     'e-c15',
@@ -632,6 +651,8 @@ async function fakeBackends() {
       ...(milestonesOf(e).length ? { milestones: milestonesOf(e) } : {}),
       status: e.status,
       closesAt: e.closesAt,
+      visibility: e.visibility,
+      turnoutVisibility: e.turnoutVisibility,
       ...(e.extensions.length ? { extensions: e.extensions.length } : {}),
       updatedAt: iso(0, -8),
     };
@@ -1693,6 +1714,29 @@ async function fakeBackends() {
       e.title = body.title ?? e.title;
       return [200, { id: e.id, status: e.status }];
     }
+    // 공개 범위 바꾸기: 결과를 공표했거나 끝난 선거는 넓히는 것만 된다
+    if (sub === 'visibility' && method === 'PUT') {
+      if (!has('election.edit')) return forbidden;
+      const width = { ELECTORATE: 0, MEMBERS: 1, PUBLIC: 2 };
+      const from = e.visibility;
+      const settled = ['PUBLISHED', 'CONFIRMED', 'CLOSED_UNOPENED', 'CANCELLED', 'INVALIDATED'];
+      if (settled.includes(e.status) && width[body.visibility] < width[from])
+        return [
+          409,
+          {
+            code: 'VISIBILITY_NARROW_AFTER_END',
+            message: '결과를 공표했거나 끝난 선거는 공개 범위를 좁힐 수 없습니다.',
+          },
+        ];
+      e.visibility = body.visibility;
+      if (from !== e.visibility)
+        record('election.visibility', 'ELECTION', e.id, {
+          from,
+          to: e.visibility,
+          status: e.status,
+        });
+      return [200, { id: e.id, visibility: e.visibility, changed: from !== e.visibility }];
+    }
     // 초안 파기: 확정한 선거는 지울 수 없다
     if (sub === '' && method === 'DELETE') {
       if (!has('election.cancel')) return forbidden;
@@ -2107,6 +2151,11 @@ async function fakeBackends() {
     const m = (re) => path.match(re);
     let r;
     if (path === '/auth/dev-login' && method === 'POST') return [200, SESSION];
+    // 선거의 공개 범위는 그 선거의 모든 주소에서 가장 먼저 본다 (gpyo-api 의 AccessGuard 와 같은 순서)
+    if ((r = m(/^\/elections\/([^/]+)(?:\/|$)/))) {
+      const refused = visibilityGate(elections.get(r[1]), auth);
+      if (refused) return refused;
+    }
     if ((r = m(/^\/elections\/([^/]+)\/turnout$/))) {
       const e = elections.get(r[1]);
       if (!e || e.turnoutVisibility === 'NONE') return notFound;
@@ -2328,7 +2377,10 @@ async function fakeBackends() {
       return [200, { items, next: items.length === limit ? items[items.length - 1].seq : null }];
     }
     if (path === '/elections' && method === 'GET')
-      return [200, access.noElections ? [] : [...elections.values()].map(summary)];
+      return [
+        200,
+        access.noElections ? [] : [...elections.values()].filter((e) => !e.unlisted).map(summary),
+      ];
     if ((r = roster.api(method, path, body, query))) return r;
     if ((r = house.api(method, path, body, query))) return r;
     if (path === '/orgs/org1/elections' && method === 'POST') {
@@ -2412,6 +2464,7 @@ async function fakeBackends() {
             boxUrl: BOX_ORIGIN,
             rules: e.rules,
             turnoutVisibility: e.turnoutVisibility,
+            visibility: e.visibility,
             turnoutRefreshMin: 10,
             ballotType: e.ballotType,
             ...openFields(e),
@@ -2477,6 +2530,7 @@ async function fakeBackends() {
             groupVersionId: 'gv3',
             categoryFilter: e.category ?? null,
             turnoutVisibility: e.turnoutVisibility,
+            visibility: e.visibility,
             turnoutRefreshMin: 10,
             ballotType: e.ballotType,
             frozenAt: draft ? null : e.opensAt,
@@ -2933,7 +2987,7 @@ async function fakeBackends() {
     await page.getByText('로그인이 필요해요').waitFor();
     await shot(page, 'voter-12-turnout-login');
     await go(page, '/elections/e-rule/turnout');
-    await page.getByText('만들지 않은 페이지예요').waitFor();
+    await page.getByText(/투표율 페이지를 만들지 않은 선거이거나/).waitFor();
     await shot(page, 'voter-13-turnout-none');
     await go(page, '/elections/e-small/turnout');
     // 투표율 응답에는 선거 이름이 없다. 로그인하지 않으면 이름 없이 보여 준다.
@@ -4698,6 +4752,24 @@ async function fakeBackends() {
     const { context, page } = await open({ width, height });
     await rosterScenario({ page, go, shot, problems, backends, label });
     await context.close();
+  }
+
+  // ── 공개 범위: 설정, 관리 화면, 볼 수 없는 사람에게 보이는 화면 (390, 1280) ──
+  for (const [label, width, height] of [
+    ['390', 390, 844],
+    ['1280', 1280, 1040],
+  ]) {
+    await visibilityScenario({
+      open,
+      go,
+      shot,
+      problems,
+      backends,
+      label,
+      width,
+      height,
+      web: WEB,
+    });
   }
 
   // ── 명단: 하우스 사이트에서 가져오기 (390, 1280) ──

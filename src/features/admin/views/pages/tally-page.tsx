@@ -38,11 +38,13 @@ import {
   milestoneProgress,
   milestonesOf,
   phaseOf,
+  publishAudience,
   quorumPctOf,
   shortHead,
   useElectionInfo,
   useParticipantSummary,
   useReleaseTally,
+  visibilityOf,
 } from '@/features/election';
 
 import { AdminTable, StatTile, Td, TieBreakCard } from '../components';
@@ -157,7 +159,9 @@ export function TallyPage({ id }: TallyPage.Props) {
     },
     {
       title: '결과 공표',
-      desc: published ? '공표됐어요.' : '공표하면 누구나 결과와 증명을 볼 수 있어요.',
+      desc: published
+        ? '공표됐어요.'
+        : `공표하면 ${publishAudience(visibilityOf(status))} 결과와 증명을 볼 수 있어요.`,
       state: published ? 'done' : tallied ? 'current' : 'todo',
     },
   ];
@@ -576,7 +580,9 @@ export function TallyPage({ id }: TallyPage.Props) {
       <ConfirmDialog
         open={asking === 'publish'}
         title="결과를 공표할까요?"
-        description="공표하면 누구나 결과를 볼 수 있고, 되돌리려면 무효 처리를 해야 해요."
+        description={`공표하면 ${publishAudience(visibilityOf(status))} 결과를 볼 수 있고, 되돌리려면 무효 처리를 해야 해요.${
+          visibilityOf(status) === 'PUBLIC' ? '' : ' 공표한 뒤에는 공개 범위를 넓히는 것만 돼요.'
+        }`}
         confirmLabel="공표하기"
         onCancel={() => setAsking(null)}
         onConfirm={() => {

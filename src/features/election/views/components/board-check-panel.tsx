@@ -11,6 +11,7 @@ export function BoardCheckPanel({
   boxUrl,
   buttonVariant = 'secondary',
   label,
+  note,
 }: BoardCheckPanel.Props) {
   const check = useBoardCheck(election.id, boxUrl);
   const report = check.data;
@@ -92,6 +93,7 @@ export function BoardCheckPanel({
           (label ?? '결과 직접 검증하기')
         )}
       </Button>
+      {note && <p className="text-ink-2 m-0 px-1 text-[13px] leading-[18px] break-words">{note}</p>}
     </div>
   );
 }
@@ -102,5 +104,7 @@ export namespace BoardCheckPanel {
     boxUrl: string | undefined;
     buttonVariant?: 'secondary' | 'surface' | 'primary';
     label?: string;
+    /** 단추 아래에 덧붙이는 말. 공개 범위를 좁힌 선거에서 기록을 누구에게 안내하는지 알린다 */
+    note?: string | null;
   };
 }

@@ -14,6 +14,7 @@ import {
   type ApprovalRules,
   type BallotType,
   type CreateElectionInput,
+  type ElectionVisibility,
   type ElectorateMode,
   type KeyMode,
   type OptionInput,
@@ -188,6 +189,8 @@ export type ElectionForm = {
   showQuorumProgress: boolean;
   turnoutVisibility: TurnoutVisibility;
   turnoutRefreshMin: number;
+  /** 공개 범위: 공고와 결과를 누가 볼 수 있는지 */
+  visibility: ElectionVisibility;
 };
 
 export { MAX_MILESTONES };
@@ -284,6 +287,7 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     showQuorumProgress: true,
     turnoutVisibility: 'NONE',
     turnoutRefreshMin: 10,
+    visibility: 'PUBLIC',
   };
 }
 
@@ -545,6 +549,7 @@ export function toCreateInput(
         }),
     turnoutVisibility: form.turnoutVisibility,
     turnoutRefreshMin: form.turnoutRefreshMin,
+    visibility: form.visibility,
     ballotType: form.ballotType,
     approvalRules: approvalRulesOf(form.approvals),
   };
@@ -646,5 +651,6 @@ export function formFromStatus(status: AdminStatus): ElectionForm {
     showQuorumProgress: rules.showQuorumProgress !== false,
     turnoutVisibility: status.turnoutVisibility,
     turnoutRefreshMin: status.turnoutRefreshMin,
+    visibility: status.visibility ?? base.visibility,
   };
 }
