@@ -32,7 +32,7 @@ const when = (iso: string | null | undefined) => (iso ? formatShort(iso) : '아�
 /** 패스키를 만들지 못한 까닭을 풀어서 말한다. */
 function passkeyRefusalText() {
   return lastPasskeyRefusal() === 'AUTHENTICATOR'
-    ? '방금 고른 패스키 저장 위치는 키 보관에 필요한 기능을 지원하지 않아요. iCloud 키체인이나 Google 비밀번호 관리자처럼 다른 저장 위치를 골라 다시 해 보세요. 방금 만들어진 패스키는 쓰이지 않으니 지워도 돼요.'
+    ? '방금 고른 패스키 저장 위치가 키를 잠그는 데 필요한 값을 주지 않았어요. 다시 만들 때 비밀번호 관리자 확장 프로그램의 창이 먼저 뜨면 닫고, 브라우저 창에서 iCloud 키체인, Google 비밀번호 관리자, Windows Hello 가운데 하나를 골라 주세요. 방금 만들어진 패스키는 쓰이지 않으니 지워도 돼요.'
     : '이 브라우저에서는 패스키로 키를 보관할 수 없어요. 최신 Chrome, Safari, Edge에서 다시 해 보세요.';
 }
 
