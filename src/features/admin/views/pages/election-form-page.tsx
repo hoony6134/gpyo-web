@@ -35,11 +35,11 @@ import {
 import { ChipNumber, ChipSelect, MaterialsEditor, SettingRow } from '../components';
 
 const approvals = [
-  '수동 승인 (명부 추가·제외)',
+  '명부에 사람을 넣거나 빼는 수동 승인',
   '확정 후 명부 변경',
   '연장 일정 확정',
-  '조기 종료·취소',
-  '미개표 종결·무효 처리',
+  '조기 종료와 취소',
+  '미개표 종결과 무효 처리',
   '투표자 명단 추출',
 ];
 
@@ -204,7 +204,7 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
               </Field>
             )}
             <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
-              투표용지: {optionsOf(form).join(' · ') || '—'}
+              투표용지: {optionsOf(form).join(', ') || '—'}
             </p>
           </Card>
 
@@ -410,11 +410,16 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
             as="section"
             className="bg-accent-soft flex flex-col gap-2 shadow-none"
           >
-            <span className="text-accent-strong text-[15px] font-bold">항상 켜져 있는 것</span>
-            <span className="text-accent-strong text-[13px] leading-5">
-              감사 로그 기록 · 확정 후 설정 잠금 · 마감 전 집계 비공개 · 표 암호화와 투표함 분리 ·
-              후보자의 관리 역할 금지 · 명부 기반 자격 판정
+            <span className="text-accent-strong text-[15px] font-bold">
+              따로 켜지 않아도 지켜지는 것
             </span>
+            <ul className="text-accent-strong m-0 flex list-disc flex-col gap-1 pl-4 text-[13px] leading-5">
+              <li>관리 화면에서 한 일은 모두 감사 기록에 남아요.</li>
+              <li>선거를 확정하면 설정을 바꿀 수 없어요.</li>
+              <li>마감 전에는 누구도 중간 집계를 볼 수 없어요.</li>
+              <li>표는 암호화되고, 본인 확인과 분리된 투표함에 따로 보관돼요.</li>
+              <li>투표 자격은 명부로만 정해져요.</li>
+            </ul>
           </Card>
           <Card tone="admin" as="section" className="flex flex-col gap-3">
             {errors.length > 0 && (
