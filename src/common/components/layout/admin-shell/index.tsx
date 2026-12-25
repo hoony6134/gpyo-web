@@ -20,7 +20,7 @@ export function AdminShell({ items, footer, children }: AdminShell.Props) {
         aria-label="관리 메뉴"
         className={cn(
           'bg-surface box-border flex gap-[7px]',
-          'min-[761px]:w-[220px] min-[761px]:shrink-0 min-[761px]:flex-col min-[761px]:px-4 min-[761px]:py-7',
+          'min-[761px]:sticky min-[761px]:top-0 min-[761px]:h-dvh min-[761px]:w-[220px] min-[761px]:shrink-0 min-[761px]:flex-col min-[761px]:overflow-y-auto min-[761px]:px-4 min-[761px]:py-7',
           'max-[760px]:border-line-strong max-[760px]:sticky max-[760px]:top-0 max-[760px]:z-10 max-[760px]:scrollbar-none max-[760px]:flex-row max-[760px]:items-center max-[760px]:gap-0.5 max-[760px]:overflow-x-auto max-[760px]:border-b max-[760px]:px-3 max-[760px]:py-2',
         )}
       >
@@ -46,13 +46,16 @@ export function AdminShell({ items, footer, children }: AdminShell.Props) {
           </Link>
         ))}
         {footer && (
-          <div className="bg-bg text-ink-2 mt-6 rounded-[10px] p-3 text-[13px] leading-[18px] max-[760px]:hidden">
-            {footer}
-          </div>
+          <div className="mt-auto flex flex-col gap-3 pt-6 max-[760px]:hidden">{footer}</div>
         )}
       </nav>
       <main className="box-border flex min-w-0 flex-1 flex-col gap-6 px-10 pt-10 pb-14 max-[760px]:gap-4 max-[760px]:px-4 max-[760px]:pt-5 max-[760px]:pb-10">
         {children}
+        {footer && (
+          <div className="mt-auto flex flex-col items-start gap-3 pt-6 min-[761px]:hidden">
+            {footer}
+          </div>
+        )}
       </main>
     </div>
   );

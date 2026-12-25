@@ -1,6 +1,8 @@
 import { type ReactNode } from 'react';
 
-import { AdminShell } from '@/common/components';
+import { Link } from '@tanstack/react-router';
+
+import { AdminShell, buttonClass } from '@/common/components';
 
 const items: AdminShell.Item[] = [
   { label: '홈', link: { to: '/admin' }, exact: true },
@@ -8,7 +10,6 @@ const items: AdminShell.Item[] = [
   { label: '명단', link: { to: '/admin/roster' } },
   { label: '수동 승인', link: { to: '/admin/approvals' } },
   { label: '권한', link: { to: '/admin/access' } },
-  { label: '투표 화면', link: { to: '/' }, exact: true },
 ];
 
 export function AdminLayout({ userName, roleLabel, children }: AdminLayout.Props) {
@@ -17,9 +18,14 @@ export function AdminLayout({ userName, roleLabel, children }: AdminLayout.Props
       items={items}
       footer={
         <>
-          {userName}
-          <br />
-          <span className="text-ink font-semibold">{roleLabel}</span>
+          <div className="bg-bg text-ink-2 max-[760px]:bg-surface w-full rounded-[10px] p-3 text-[13px] leading-[18px]">
+            {userName}
+            <br />
+            <span className="text-ink font-semibold">{roleLabel}</span>
+          </div>
+          <Link to="/" className={buttonClass({ variant: 'secondary', size: 'sm' })}>
+            ← 투표로 돌아가기
+          </Link>
         </>
       }
     >
