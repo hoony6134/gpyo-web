@@ -3,6 +3,8 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { isHttpError } from '@/common/lib';
 import {
   type ElectionDetail,
+  type ElectionInfo,
+  type ElectionJson,
   type ElectionSummary,
   type Turnout,
 } from '@/features/election/models';
@@ -17,14 +19,34 @@ export function useElections() {
   return useQuery({ queryKey: ['elections'], queryFn: elections.list, retry: noRetryOn4xx });
 }
 
+/**
+ * 기명투표는 투표함도 암호화도 쓰지 않아서 서버가 선거 정의(ElectionJson)를 주지 않는다.
+ * 화면이 같은 모양으로 다룰 수 있게 문항과 선택지만 채운 정의를 만든다. 키는 비어 있고 쓰이지 않는다.
+ */
+export function openElectionOf(info: ElectionInfo): ElectionJson | null {
+  if (info.ballotType !== 'OPEN' || info.status === 'DRAFT' || !info.contests?.length) return null;
+  return {
+    id: info.id,
+    title: info.title,
+    contests: info.contests.map((c) => ({
+      title: c.title,
+      options: c.options.map((o) => o.label),
+    })),
+    issuerKey: { n: '', e: '' },
+    trustees: [],
+    allowRevote: info.rules?.revote === true,
+  };
+}
+
 /** 확정된 선거의 정보. 유권자 화면에서 쓴다. 초안이면 오류로 다룬다. */
 export function useElection(id: string, enabled = true) {
   return useQuery({
     queryKey: ['election', id],
     queryFn: async (): Promise<ElectionDetail> => {
       const info = await elections.get(id);
-      if (!info.election) throw new Error('아직 확정되지 않은 선거예요.');
-      return { ...info, election: info.election };
+      const election = info.election ?? openElectionOf(info);
+      if (!election) throw new Error('아직 확정되지 않은 선거예요.');
+      return { ...info, election };
     },
     retry: noRetryOn4xx,
     enabled,

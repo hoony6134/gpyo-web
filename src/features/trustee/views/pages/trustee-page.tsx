@@ -13,7 +13,7 @@ import {
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { formatNumber } from '@/common/utils';
-import { statusBadge, useElectionInfo } from '@/features/election';
+import { statusBadge, useElectionInfo, useReleaseTally } from '@/features/election';
 import {
   useDecryptionStatus,
   useEscrowImport,
@@ -38,6 +38,9 @@ export function TrusteePage({ id }: TrusteePage.Props) {
   const keygen = useTrusteeKeygen(id, me?.index, vault);
   const decrypt = useTrusteeDecrypt(info, vault);
   const importer = useEscrowImport(info, vault);
+  const release = useReleaseTally(id);
+  // 개표 기준이 있는 선거는 기준 충족을 확인받기 전까지 투표함이 부분 복호화를 받지 않는다
+  const held = decryptions.data?.held === true;
   const fileInput = useRef<HTMLInputElement>(null);
 
   const status = info?.status;
@@ -177,6 +180,19 @@ export function TrusteePage({ id }: TrusteePage.Props) {
                 <span className="text-ink-2 text-[15px] leading-[22px]">
                   {finished ? '개표가 끝났어요.' : '투표가 마감된 뒤에 할 수 있어요.'}
                 </span>
+              ) : held ? (
+                <>
+                  <span className="text-ink-2 text-[15px] leading-[22px]">
+                    개표 기준이 있는 선거예요. 투표율이 기준을 넘었는지 먼저 확인해야 부분 복호화를
+                    낼 수 있어요. 기준에 못 미쳤다면 표는 열지 않아요.
+                  </span>
+                  <Button size="md" disabled={release.isPending} onClick={() => release.mutate()}>
+                    {release.isPending ? '확인하는 중이에요' : '개표 기준 확인'}
+                  </Button>
+                  {release.isError && (
+                    <Notice tone="negative">{errorMessage(release.error)}</Notice>
+                  )}
+                </>
               ) : (
                 <>
                   <span className="text-ink-2 text-[15px] leading-[22px]">

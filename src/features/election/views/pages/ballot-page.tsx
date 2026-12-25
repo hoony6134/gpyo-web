@@ -17,7 +17,10 @@ import {
   type Choice,
   type ElectionDetail,
   type RankedPick,
+  OPEN_BALLOT_NOTICE,
   allowsBlank,
+  ballotDraft,
+  isOpenBallot,
   isRankedContest,
   materialsOf,
   phaseOf,
@@ -39,7 +42,9 @@ export function BallotPage({ id }: BallotPage.Props) {
 
   if (!detail) return <QueryState loading={query.isPending} error={query.error} />;
   // 투표권이 없거나 투표 중이 아니면 선거 안내로 돌려보낸다
-  if (!local.token || phaseOf(detail.status) !== 'open')
+  // 기명투표는 투표권 없이 명부에 있는 사람이 바로 고른다
+  const mayVote = isOpenBallot(detail) ? detail.me.eligible : !!local.token;
+  if (!mayVote || phaseOf(detail.status) !== 'open')
     return <Navigate to="/elections/$id" params={{ id }} replace />;
   return <BallotForm detail={detail} />;
 }
@@ -70,12 +75,12 @@ function BallotForm({ detail }: { detail: ElectionDetail }) {
     e.preventDefault();
     if (!complete) return;
     try {
-      prepareDraft(
-        detail,
-        election.contests.map((_, k): Choice =>
-          ranked[k] ? pickToRanking(picks[k])! : choices[k]!,
-        ),
+      const picked = election.contests.map((_, k): Choice =>
+        ranked[k] ? pickToRanking(picks[k])! : choices[k]!,
       );
+      // 기명투표는 암호화하지 않는다. 고른 것만 들고 확인 화면으로 간다.
+      if (isOpenBallot(detail)) ballotDraft.set(id, { choices: picked, prepared: null });
+      else prepareDraft(detail, picked);
       void navigate({ to: '/elections/$id/confirm', params: { id } });
     } catch (err) {
       setError(errorMessage(err));
@@ -104,6 +109,11 @@ function BallotForm({ detail }: { detail: ElectionDetail }) {
               ? '순위를 정하는 문항은 두 명까지, 나머지 문항은 하나만 고를 수 있어요.'
               : '문항마다 하나만 고를 수 있어요.'}
         </PageLead>
+        {isOpenBallot(detail) && (
+          <Notice tone="warning" className="mt-5">
+            {OPEN_BALLOT_NOTICE}
+          </Notice>
+        )}
         {election.contests.map((contest, k) =>
           ranked[k] ? (
             <section

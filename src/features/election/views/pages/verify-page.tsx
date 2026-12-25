@@ -17,6 +17,7 @@ import { cn, formatReceipt, normalizeReceipt } from '@/common/utils';
 import {
   type ElectionSummary,
   localReceiptOf,
+  isOpenBallot,
   phaseOf,
   useBoardDownload,
   useElection,
@@ -28,7 +29,10 @@ import { BoardCheckPanel } from '../components';
 
 export function VerifyPage({ electionId }: VerifyPage.Props) {
   const list = useElections();
-  const candidates = (list.data ?? []).filter((e) => phaseOf(e.status) !== 'upcoming');
+  // 기명투표는 투표함도 게시판도 쓰지 않아서 확인할 검증 코드가 없다
+  const candidates = (list.data ?? []).filter(
+    (e) => phaseOf(e.status) !== 'upcoming' && !isOpenBallot(e),
+  );
   // 선거를 고르지 않았으면 이 기기에 검증 코드가 있는 선거부터 보여 준다
   const picked =
     candidates.find((e) => e.id === electionId) ??

@@ -1,13 +1,21 @@
 import { safeMaterials } from '@/common/utils';
 import {
+  type BallotType,
+  type Decision,
   type ElectionDetail,
   type ElectionStatus,
+  type Extension,
   type Material,
+  type Milestone,
+  type ResultOutcome,
   type Turnout,
+  type TurnoutMilestone,
+  type WinRuleKind,
   isRankedContest,
 } from '@/features/election/models';
 
-export type Phase = 'upcoming' | 'open' | 'counting' | 'published';
+/** ended: 취소·미개표 종결·무효 처리로 끝난 선거. 결과 대신 공고가 나간다. */
+export type Phase = 'upcoming' | 'open' | 'counting' | 'published' | 'ended';
 
 export function phaseOf(status: ElectionStatus): Phase {
   switch (status) {
@@ -17,6 +25,10 @@ export function phaseOf(status: ElectionStatus): Phase {
     case 'PUBLISHED':
     case 'CONFIRMED':
       return 'published';
+    case 'CLOSED_UNOPENED':
+    case 'CANCELLED':
+    case 'INVALIDATED':
+      return 'ended';
     case 'DRAFT':
     case 'ROSTER_REVIEW':
     case 'FROZEN':
@@ -44,6 +56,9 @@ const badges: Record<ElectionStatus, StatusBadge> = {
   TALLIED: { label: '개표 완료', tone: 'neutral' },
   PUBLISHED: { label: '결과 공표', tone: 'positive' },
   CONFIRMED: { label: '확정', tone: 'positive' },
+  CLOSED_UNOPENED: { label: '미개표 종결', tone: 'warning' },
+  CANCELLED: { label: '취소', tone: 'neutral' },
+  INVALIDATED: { label: '무효', tone: 'warning' },
 };
 
 export const statusBadge = (status: ElectionStatus): StatusBadge =>
@@ -73,7 +88,9 @@ export function materialsOf(
 }
 
 /** "비밀투표 · 1명 선택". 문항 유형은 선거 정의와 서버가 준 문항 목록에서 읽는다. */
-export function methodLabel(detail: Pick<ElectionDetail, 'election' | 'contests'>): string {
+export function methodLabel(
+  detail: Pick<ElectionDetail, 'election' | 'contests' | 'ballotType'>,
+): string {
   const contests = detail.election.contests;
   const kind =
     contests.length > 1
@@ -83,7 +100,36 @@ export function methodLabel(detail: Pick<ElectionDetail, 'election' | 'contests'
         : detail.contests?.[0]?.type === 'YES_NO'
           ? '찬반'
           : '1명 선택';
-  return `비밀투표 · ${kind}`;
+  return `${isOpenBallot(detail) ? '기명투표' : '비밀투표'} · ${kind}`;
+}
+
+/** 기명투표인지. 서버가 알려 주지 않으면 비밀투표다. */
+export const isOpenBallot = (e: { ballotType?: BallotType } | undefined) =>
+  e?.ballotType === 'OPEN';
+
+/** 기명투표에서 누가 무엇을 보는지. 투표하기 전, 고를 때, 제출하기 전에 같은 말로 알린다. */
+export const OPEN_BALLOT_NOTICE =
+  '기명투표예요. 내가 무엇을 골랐는지 이름과 함께 기록돼요. 기록은 개표가 끝난 뒤 선거 관리자만 볼 수 있고, 다른 유권자에게는 공개되지 않아요.';
+
+/** 가장 최근 연장. 연장한 적이 없으면 null */
+export const lastExtension = (e: { extensions?: Extension[] } | undefined): Extension | null =>
+  e?.extensions?.length ? e.extensions[e.extensions.length - 1] : null;
+
+/** 취소·종결·무효 처리 공고의 제목과 설명 */
+export function endedNotice(status: ElectionStatus): { title: string; lead: string } | null {
+  if (status === 'CLOSED_UNOPENED')
+    return {
+      title: '개표하지 않고 끝난 투표예요',
+      lead: '표는 열지 않았어요. 투표율과 끝낸 이유만 공개돼요.',
+    };
+  if (status === 'CANCELLED')
+    return { title: '취소된 투표예요', lead: '투표가 끝나기 전에 취소됐어요. 표는 열지 않아요.' };
+  if (status === 'INVALIDATED')
+    return {
+      title: '무효 처리된 투표예요',
+      lead: '개표한 결과를 무효로 했어요. 득표는 공개하지 않아요.',
+    };
+  return null;
 }
 
 /** 기준까지 몇 명 남았는지. 인원수가 없으면(소규모 선거) null */
@@ -93,14 +139,139 @@ export function votersToQuorum(t: Turnout): number | null {
   return Math.max(0, Math.ceil((t.electorate * t.quorumPct) / 100) - t.voted);
 }
 
-/** 공표된 결과의 한 줄 제목. `outcome` 의 모양은 규약에 정해져 있지 않아 문자열만 믿는다. */
-export function outcomeHeadline(outcome: unknown): string | null {
-  if (typeof outcome === 'string' && outcome.trim()) return outcome;
-  if (outcome && typeof outcome === 'object') {
-    const o = outcome as { text?: unknown; summary?: unknown; headline?: unknown };
-    for (const v of [o.headline, o.summary, o.text])
-      if (typeof v === 'string' && v.trim()) return v;
+export const MAX_MILESTONES = 5;
+export const MILESTONE_LABEL_MAX = 20;
+
+/** 설정에 적힌 마일스톤. 옛 서버나 잘못된 값이면 빈 목록 */
+export function milestonesOf(rules: { milestones?: unknown } | undefined): Milestone[] {
+  const raw = rules?.milestones;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (m): m is Milestone =>
+        !!m && typeof m.percent === 'number' && m.percent > 0 && m.percent <= 100,
+    )
+    .map((m) => (typeof m.label === 'string' && m.label ? m : { percent: m.percent }))
+    .sort((a, b) => a.percent - b.percent);
+}
+
+/**
+ * 마일스톤마다 도달했는지와 도달까지 남은 사람 수. 서버(gpyo-api 의 status.ts)의 개표 기준과 같은 셈법이다:
+ * 소수 첫째 자리까지의 퍼센트를 정수로 바꿔 견주고, "이상"이면 도달. 남은 수는 그 투표율이 되는 가장 적은 사람 수에서 뺀다.
+ */
+export function milestoneProgress(
+  milestones: Milestone[],
+  electorate: number,
+  voted: number,
+): TurnoutMilestone[] {
+  return milestones.map((m) => {
+    const tenths = Math.round(m.percent * 10);
+    const needed = Math.ceil((tenths * electorate) / 1000);
+    return {
+      ...m,
+      reached: electorate > 0 && voted * 1000 >= tenths * electorate,
+      remaining: Math.max(0, needed - voted),
+    };
+  });
+}
+
+const milestonePct = (percent: number) =>
+  `${Number.isInteger(percent) ? percent : percent.toFixed(1)}%`;
+
+/** "마일스톤 50%" 또는 이름이 있으면 "목표 50%" */
+export const milestoneName = (m: Milestone) =>
+  `${m.label?.trim() || '마일스톤'} ${milestonePct(m.percent)}`;
+
+/** 마일스톤의 지금 상태를 읽는 말: "마일스톤 50% 달성", "마일스톤 50%까지 37명 남았어요" */
+export function milestoneText(m: TurnoutMilestone): string {
+  const name = milestoneName(m);
+  if (m.reached === null) return `${name}, 마감 뒤에 알 수 있어요`;
+  if (m.reached) return `${name} 달성`;
+  return m.remaining === undefined
+    ? `${name}에 아직 못 미쳤어요`
+    : `${name}까지 ${m.remaining.toLocaleString('ko-KR')}명 남았어요`;
+}
+
+const ruleLabels: Record<WinRuleKind, string> = {
+  PLURALITY: '최다 득표',
+  MAJORITY_VALID: '유효 투표의 과반',
+  MAJORITY_CAST: '투표한 사람의 과반',
+  MAJORITY_ELECTORATE: '전체 선거인의 과반',
+  TWO_THIRDS_VALID: '유효 투표의 3분의 2 이상',
+};
+export const winRuleLabel = (kind: WinRuleKind) => ruleLabels[kind] ?? kind;
+
+export type DecisionView = {
+  /** "김하늘 당선", "가결", "동률" 처럼 짧은 판정 */
+  verdict: string;
+  /** 판정을 풀어 쓴 한 문장 */
+  detail: string;
+  tone: 'positive' | 'warning' | 'neutral';
+};
+
+/**
+ * 서버가 준 판정을 사람이 읽는 말로 옮긴다. 판정 자체는 서버(gpyo-api 의 outcome.ts)가 한다.
+ * options 는 그 문항의 선택지 이름(선거 정의와 같은 순서).
+ */
+export function decisionView(d: Decision, options: string[]): DecisionView {
+  const name = (i: number | null) => (i === null ? '' : (options[i] ?? `${i + 1}번`));
+  const n = (v: number) => `${v.toLocaleString('ko-KR')}표`;
+  const basis =
+    d.needed === null
+      ? `${winRuleLabel(d.rule)} 기준이에요.`
+      : `${winRuleLabel(d.rule)}인 ${n(d.needed)}가 필요했어요.`;
+  const candidate = d.subject === 'CANDIDATE';
+  switch (d.result) {
+    case 'ELECTED':
+      return {
+        verdict: `${name(d.winner)} 당선`,
+        detail: `${n(d.votes)}를 얻었어요. ${basis}`,
+        tone: 'positive',
+      };
+    case 'PASSED':
+      return {
+        verdict: candidate ? '당선' : '가결',
+        detail: `찬성이 ${n(d.votes)}예요. ${basis}`,
+        tone: 'positive',
+      };
+    case 'REJECTED':
+      return {
+        verdict: candidate ? '낙선' : '부결',
+        detail: `찬성이 ${n(d.votes)}예요. ${basis}`,
+        tone: 'warning',
+      };
+    case 'TIE':
+      return {
+        verdict: '동률',
+        detail: `${d.leading.map(name).join(', ')}이(가) ${n(d.votes)}로 같아요. 당선자는 선거관리위원회가 따로 정해요.`,
+        tone: 'warning',
+      };
+    case 'NO_MAJORITY':
+      return {
+        verdict: '당선자 없음',
+        detail: `가장 많이 얻은 ${d.leading.map(name).join(', ')}이(가) ${n(d.votes)}예요. ${basis}`,
+        tone: 'warning',
+      };
+    default:
+      return { verdict: '표 없음', detail: '셀 수 있는 표가 없어요.', tone: 'neutral' };
   }
+}
+
+/** 서버가 준 결과에서 문항별 판정을 꺼낸다. 옛 서버의 결과에는 없다. */
+export function decisionsOf(outcome: unknown): Decision[] {
+  const list = (outcome as ResultOutcome | null | undefined)?.decisions;
+  return Array.isArray(list) ? list : [];
+}
+
+/** 공표된 결과의 한 줄 제목: 문항이 하나면 그 판정, 여럿이면 문항 수만 알린다. */
+export function outcomeHeadline(
+  outcome: unknown,
+  contests?: { options: string[] }[],
+): string | null {
+  const decisions = decisionsOf(outcome);
+  if (decisions.length === 1 && contests?.[0])
+    return decisionView(decisions[0], contests[0].options).verdict;
+  if (decisions.length > 1) return `${decisions.length}개 문항의 결과가 나왔어요`;
   return null;
 }
 

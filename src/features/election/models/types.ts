@@ -18,7 +18,22 @@ export type ElectionStatus =
   | 'TALLY_HELD'
   | 'TALLIED'
   | 'PUBLISHED'
-  | 'CONFIRMED';
+  | 'CONFIRMED'
+  | 'CLOSED_UNOPENED'
+  | 'CANCELLED'
+  | 'INVALIDATED';
+
+/** SECRET: 비밀투표(투표함·암호화), OPEN: 기명투표(누가 무엇을 골랐는지 기록) */
+export type BallotType = 'SECRET' | 'OPEN';
+
+/** 투표 기간 연장 한 번 */
+export type Extension = {
+  round: number;
+  previousClosesAt: string;
+  closesAt: string;
+  reason: string | null;
+  decidedAt: string;
+};
 
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
 export type ContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
@@ -32,7 +47,7 @@ export type ElectionRules = {
   /** 관리자의 조기 종료 허용 */
   allowEarlyClose?: boolean;
   onShortfall?: string;
-  extension?: { enabled: boolean; max: number };
+  extension?: { enabled: boolean; max: number; maxMinutes?: number };
   earlyCloseOnFullTurnout?: boolean;
   errorLimitPct?: number | null;
   revote?: boolean;
@@ -40,7 +55,14 @@ export type ElectionRules = {
   shuffleOptions?: boolean;
   objectionHours?: number | null;
   showQuorumProgress?: boolean;
+  /** 투표율 마일스톤(낮은 것부터). 보여 주기만 하고 개표를 막지 않는다 */
+  milestones?: Milestone[];
 };
+
+/** 투표율 마일스톤. percent 는 0 초과 100 이하, 소수 첫째 자리까지 */
+export type Milestone = { percent: number; label?: string };
+/** 투표율 응답의 마일스톤. 투표율을 아직 공개하지 않으면 reached 가 null 이고, 인원수를 감추면 remaining 이 빠진다 */
+export type TurnoutMilestone = Milestone & { reached: boolean | null; remaining?: number };
 
 /** 선거를 연 단체. `verified` 는 시스템 관리자가 확인한 단체라는 표시다. */
 export type ElectionOrg = { name: string; verified: boolean };
@@ -56,6 +78,8 @@ export type ElectionSummary = {
   closesAt: string;
   eligible: boolean;
   tokenIssuedAt: string | null;
+  /** 옛 서버는 주지 않는다. 기명투표면 tokenIssuedAt 이 투표한 시각이다. */
+  ballotType?: BallotType;
   /** 내가 이 선거의 개표 위원인지 */
   trustee: boolean;
   /** 내가 이 선거의 진행 현황을 볼 수 있는지 */
@@ -78,6 +102,13 @@ export type ElectionInfo = {
   rules: ElectionRules;
   turnoutVisibility: TurnoutVisibility;
   turnoutRefreshMin: number;
+  /** 옛 서버는 주지 않는다. 없으면 비밀투표다. */
+  ballotType?: BallotType;
+  /** 연장 이력. 연장한 적이 없으면 빈 배열 */
+  extensions?: Extension[];
+  /** 취소·미개표 종결·무효 처리한 시각과 사유 */
+  endedAt?: string | null;
+  endedReason?: string | null;
   me: {
     eligible: boolean;
     tokenIssuedAt: string | null;
@@ -112,23 +143,64 @@ export type Turnout = {
   quorumMet: boolean | null;
   status: ElectionStatus;
   closesAt: string;
+  /** 투표 기간을 연장한 횟수. 연장한 적이 없으면 빠진다 */
+  extensions?: number;
+  /** 투표율 마일스톤. 두지 않았으면 빠진다 */
+  milestones?: TurnoutMilestone[];
   updatedAt: string | null;
   /** 규약에는 아직 없다. 로그인 없이 보는 전체 공개 페이지에서 제목을 보여 주려면 필요하다. */
   title?: string;
   turnoutRefreshMin?: number;
 };
 
-/** GET /elections/:id/result */
-export type ElectionResult = {
-  /** [문항][칸] 득표. 칸은 단일 선택·찬반이면 선택지, 순위 선택이면 순위 조합이다. */
-  counts: number[][];
-  outcome: unknown;
-  electorate: number;
-  issued: number;
-  ballots: number;
-  boardHeadHash: string;
-  publishedAt?: string | null;
+export type WinRuleKind =
+  'PLURALITY' | 'MAJORITY_VALID' | 'MAJORITY_CAST' | 'MAJORITY_ELECTORATE' | 'TWO_THIRDS_VALID';
+
+/** 문항 하나의 당선·가결 판정. 서버가 득표와 설정으로 계산해 준다. */
+export type Decision = {
+  rule: WinRuleKind;
+  /** 찬반 문항이 무엇을 묻는가: CANDIDATE 면 당선·낙선, MOTION 이면 가결·부결 */
+  subject: 'MOTION' | 'CANDIDATE';
+  result: 'ELECTED' | 'PASSED' | 'REJECTED' | 'TIE' | 'NO_MAJORITY' | 'NO_VOTES';
+  winner: number | null;
+  leading: number[];
+  cast: number;
+  valid: number;
+  abstain: number;
+  denominator: number | null;
+  needed: number | null;
+  votes: number;
 };
+
+export type ResultOutcome = {
+  turnoutPct?: number;
+  quorum?: { quorumPct: number | null; quorumMet: boolean | null };
+  decisions?: Decision[];
+};
+
+/**
+ * GET /elections/:id/result. 공표된 결과이거나 종결 공고다.
+ * 미개표 종결이면 득표가 없고 투표율만, 취소·무효 처리면 사유만 온다.
+ */
+export type ElectionResult = {
+  /** 옛 서버는 주지 않는다. 없으면 공표된 결과다. */
+  status?: 'PUBLISHED' | 'TALLIED' | 'CLOSED_UNOPENED' | 'CANCELLED' | 'INVALIDATED';
+  ballotType?: BallotType;
+  /** [문항][칸] 득표. 칸은 단일 선택·찬반이면 선택지, 순위 선택이면 순위 조합이다. */
+  counts: number[][] | null;
+  outcome: ResultOutcome | null;
+  electorate: number | null;
+  issued: number | null;
+  ballots: number | null;
+  boardHeadHash: string | null;
+  publishedAt?: string | null;
+  extensions?: Extension[];
+  endedAt?: string | null;
+  endedReason?: string | null;
+};
+
+/** 기명투표에서 내가 낸 표 */
+export type MyOpenBallot = { choices: number[] | null; castAt: string | null };
 
 // ── gpyo-box ──
 export type BoxElection = {
@@ -138,7 +210,7 @@ export type BoxElection = {
   closesAt: string;
   head: { count: number; chainHash: string };
   /** 부분 복호화를 낸 위원 번호와 필요한 수 */
-  decryptions: { submitted: number[]; required: number };
+  decryptions: { submitted: number[]; required: number; held?: boolean };
 };
 export type BallotSubmission = { token: string; signature: string; ballot: string };
 export type BallotAccepted = { receipt: string; revision: number; chainHash: string };

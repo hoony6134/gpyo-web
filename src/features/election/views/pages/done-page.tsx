@@ -13,7 +13,13 @@ import {
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatReceipt, saveReceiptImage } from '@/common/utils';
-import { useElection, useLocalVote, useReceiptLookup } from '@/features/election/viewmodels';
+import {
+  isOpenBallot,
+  useElection,
+  useLocalVote,
+  useMyOpenBallot,
+  useReceiptLookup,
+} from '@/features/election/viewmodels';
 
 import { QueryState } from '../components';
 
@@ -23,15 +29,52 @@ export function DonePage({ id }: DonePage.Props) {
   const query = useElection(id);
   const detail = query.data;
   const { receipt } = useLocalVote(id);
+  const openBallot = isOpenBallot(detail);
+  const mine = useMyOpenBallot(id, openBallot);
   const lookup = useReceiptLookup(id, detail?.boxUrl);
   const { mutate, isIdle } = lookup;
 
   // 투표함에 정말 들어갔는지 한 번 더 묻는다
   useEffect(() => {
-    if (detail && receipt && isIdle) mutate(receipt.receipt);
-  }, [detail, receipt, isIdle, mutate]);
+    if (detail && !openBallot && receipt && isIdle) mutate(receipt.receipt);
+  }, [detail, openBallot, receipt, isIdle, mutate]);
 
   if (!detail) return <QueryState loading={query.isPending} error={query.error} />;
+  if (openBallot) {
+    if (mine.isPending) return <QueryState loading />;
+    const choices = mine.data?.choices;
+    if (!choices) return <Navigate to="/elections/$id" params={{ id }} replace />;
+    return (
+      <VoterShell as="main" className="pt-[max(env(safe-area-inset-top),88px)]">
+        <img src="/img/clay_check.svg" alt="" width={88} height={88} className="-ml-1 block" />
+        <PageTitle className="mt-6">투표가 완료됐어요</PageTitle>
+        <PageLead>결과는 {formatDateTime(detail.closesAt)} 이후 공개돼요.</PageLead>
+        <div className="bg-bg mt-8 flex flex-col gap-3.5 rounded-[20px] p-5">
+          <span className="text-ink-2 text-sm font-semibold">내가 낸 표</span>
+          {choices.map((c, k) => (
+            <span key={k} className="text-[17px] leading-[26px] font-semibold">
+              {detail.election.contests[k]?.options[c] ?? ''}
+            </span>
+          ))}
+          <span className="text-ink-2 text-[13px] leading-[18px]">
+            기명투표라 검증 코드가 없어요. 내 표는 이름과 함께 기록됐고, 개표가 끝난 뒤 선거
+            관리자만 볼 수 있어요.
+          </span>
+        </div>
+        <div className="mt-5 flex flex-col gap-4">
+          <InfoRow label="선거">{detail.election.title}</InfoRow>
+          <InfoRow label="제출한 시각">
+            {mine.data?.castAt ? formatDateTime(mine.data.castAt) : '—'}
+          </InfoRow>
+        </div>
+        <BottomCta>
+          <Link to="/" className={buttonClass({ block: true })}>
+            홈으로
+          </Link>
+        </BottomCta>
+      </VoterShell>
+    );
+  }
   if (!receipt) return <Navigate to="/elections/$id" params={{ id }} replace />;
 
   const code = formatReceipt(receipt.receipt);

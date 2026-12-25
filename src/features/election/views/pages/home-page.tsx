@@ -15,8 +15,10 @@ import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatDeadline, formatNumber } from '@/common/utils';
 import {
   type ElectionSummary,
+  isOpenBallot,
   localReceiptOf,
   phaseOf,
+  statusBadge,
   useElections,
   useTurnouts,
 } from '@/features/election/viewmodels';
@@ -30,15 +32,24 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
 
   const list = data ?? [];
   const open = list.filter((e) => phaseOf(e.status) === 'open');
-  const todo = open.filter((e) => e.eligible && !localReceiptOf(e.id));
+  // 기명투표는 이 기기에 검증 코드가 남지 않는다. 서버가 알려 준 투표 시각으로 판단한다.
+  const voted = (e: ElectionSummary) =>
+    isOpenBallot(e) ? e.tokenIssuedAt !== null : !!localReceiptOf(e.id);
+  const todo = open.filter((e) => e.eligible && !voted(e));
   const done = open.filter((e) => !todo.includes(e));
   // 초안은 개표 위원·관리자에게만 목록에 오고, 투표 화면에는 아직 보여 줄 것이 없다
   const rest = list.filter((e) => phaseOf(e.status) !== 'open' && e.status !== 'DRAFT');
   const ineligible = list.find(
-    (e) => !e.eligible && e.status !== 'DRAFT' && phaseOf(e.status) !== 'published',
+    (e) =>
+      !e.eligible &&
+      e.status !== 'DRAFT' &&
+      phaseOf(e.status) !== 'published' &&
+      phaseOf(e.status) !== 'ended',
   );
   // 개표 위원으로 지정된 선거. 공표 전까지 할 일(공개키 제출, 부분 복호화)이 있다.
-  const asTrustee = list.filter((e) => e.trustee && e.status !== 'PUBLISHED');
+  const asTrustee = list.filter(
+    (e) => e.trustee && e.status !== 'PUBLISHED' && phaseOf(e.status) !== 'ended',
+  );
   // 내게 온 선거가 하나도 없으면 빈 화면 대신 투표를 만들어 보라고 권한다
   const empty = !isPending && !isError && list.length === 0;
 
@@ -114,8 +125,9 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
                   </span>
                   <span className="text-ink-2 text-sm leading-5">
                     {turnout?.electorate !== undefined
-                      ? `선거인 ${formatNumber(turnout.electorate)}명 · 비밀투표`
-                      : '비밀투표'}
+                      ? `선거인 ${formatNumber(turnout.electorate)}명, ${ballotLabel(e)}`
+                      : ballotLabel(e)}
+                    {turnout?.extensions ? ' (마감이 연장됐어요)' : ''}
                   </span>
                 </div>
                 {turnout && <QuorumMeter turnout={turnout} />}
@@ -124,7 +136,7 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
                   params={{ id: e.id }}
                   className={buttonClass({ size: 'md', block: true })}
                 >
-                  {e.tokenIssuedAt ? '이어서 투표하기' : '투표하러 가기'}
+                  {e.tokenIssuedAt && !isOpenBallot(e) ? '이어서 투표하기' : '투표하러 가기'}
                 </Link>
               </Card>
             );
@@ -228,11 +240,13 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
   );
 }
 
+const ballotLabel = (e: ElectionSummary) => (isOpenBallot(e) ? '기명투표' : '비밀투표');
+
 function RestRow({ election: e }: { election: ElectionSummary }) {
   const phase = phaseOf(e.status);
   return (
     <Link
-      to={phase === 'published' ? '/elections/$id/result' : '/elections/$id'}
+      to={phase === 'published' || phase === 'ended' ? '/elections/$id/result' : '/elections/$id'}
       params={{ id: e.id }}
       className="border-line text-ink flex items-center justify-between gap-3 border-b py-4 no-underline last:border-b-0"
     >
@@ -244,11 +258,15 @@ function RestRow({ election: e }: { election: ElectionSummary }) {
             ? `${formatDateTime(e.opensAt)} 시작`
             : phase === 'published'
               ? `${formatDateTime(e.closesAt)} 종료 · 결과 공표`
-              : `${formatDateTime(e.closesAt)} 종료 · 개표 전`}
+              : phase === 'ended'
+                ? `${formatDateTime(e.closesAt)} 종료, ${statusBadge(e.status).label}`
+                : `${formatDateTime(e.closesAt)} 종료 · 개표 전`}
         </span>
       </div>
       {phase === 'published' ? (
         <span className="text-accent shrink-0 text-sm font-semibold">결과 보기</span>
+      ) : phase === 'ended' ? (
+        <span className="text-accent shrink-0 text-sm font-semibold">공고 보기</span>
       ) : (
         <Pill>{phase === 'upcoming' ? '예정' : '마감'}</Pill>
       )}

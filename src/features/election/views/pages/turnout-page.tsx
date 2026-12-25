@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CenterState,
+  Notice,
   PageLead,
   PageTitle,
   Pill,
@@ -124,6 +125,11 @@ export function TurnoutPage({ id, signedIn }: TurnoutPage.Props) {
       <PageLead className="mt-1.5">
         {formatDateTime(t.closesAt)} 마감{open ? ` · ${formatRemaining(t.closesAt)}` : ''}
       </PageLead>
+      {!!t.extensions && (
+        <Notice tone="accent" className="mt-3">
+          투표 기간이 연장됐어요. 위 시각이 새 마감이에요.
+        </Notice>
+      )}
 
       <Card className="mt-[18px] flex flex-col gap-3.5">
         <div className="flex items-baseline justify-between">

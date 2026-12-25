@@ -1,5 +1,11 @@
 export {
   type BallotAudit,
+  type BallotType,
+  type Decision,
+  type Extension,
+  type MyOpenBallot,
+  type ResultOutcome,
+  type WinRuleKind,
   type BoardJob,
   type BoardJobResult,
   type BoardJson,
@@ -15,9 +21,11 @@ export {
   type Material,
   type RankedReport,
   type RankedRoundReport,
+  type Milestone,
   type ShareJson,
   type StoredReceipt,
   type Turnout,
+  type TurnoutMilestone,
   type TurnoutVisibility,
   allowsBlank,
   isRankedContest,
@@ -31,4 +39,5 @@ export * from './ranked-view';
 export * from './use-board';
 export * from './use-elections';
 export * from './use-eligibility';
+export * from './use-open-ballot';
 export * from './use-vote';

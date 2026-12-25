@@ -4,6 +4,7 @@ import {
   type ElectionInfo,
   type ElectionResult,
   type ElectionSummary,
+  type MyOpenBallot,
   type Turnout,
 } from './types';
 
@@ -18,6 +19,15 @@ export const electionApi = (api: ApiClient) => ({
     api.post<{ blindSig: string }>(`/elections/${enc(id)}/token`, { blinded }),
   /** 공개 범위가 PUBLIC 이면 로그인 없이도 열린다. 세션이 있으면 붙여 보낸다. */
   turnout: (id: string) => api.get<Turnout>(`/elections/${enc(id)}/turnout`, { auth: 'optional' }),
+  /** 기명투표의 표. 누가 무엇을 골랐는지 서버에 그대로 기록된다. */
+  castOpenBallot: (id: string, choices: number[]) =>
+    api.post<MyOpenBallot>(`/elections/${enc(id)}/open-ballot`, { choices }),
+  myOpenBallot: (id: string) => api.get<MyOpenBallot>(`/elections/${enc(id)}/open-ballot/me`),
+  /** 개표 기준 확인. 충족했으면 투표함이 부분 복호화를 받기 시작한다. */
+  releaseTally: (id: string) =>
+    api.post<{ id: string; status: string; released: boolean }>(
+      `/elections/${enc(id)}/tally/release`,
+    ),
   result: (id: string) => api.get<ElectionResult>(`/elections/${enc(id)}/result`),
 });
 

@@ -36,7 +36,12 @@ export function checkBoard(board: BoardJson, expect: BoardExpectation): BoardRep
     const entries = board.entries.length;
     const counted = new Set(board.entries.map((e) => e.token)).size;
     const headHash = entries ? board.entries[entries - 1].chainHash : null;
-    const r = expect.result;
+    // 취소·미개표 종결·무효 처리 공고에는 득표가 없다. 그때는 견줄 결과가 없는 것으로 본다.
+    const given = expect.result;
+    const r =
+      given && given.counts !== null && given.issued !== null && given.electorate !== null
+        ? { ...given, issued: given.issued, electorate: given.electorate }
+        : undefined;
     if (r && !counts) throw new Error('결과는 공표됐는데 게시판에는 개표 기록이 없어요.');
     if (r) {
       if (JSON.stringify(r.counts) !== JSON.stringify(counts))

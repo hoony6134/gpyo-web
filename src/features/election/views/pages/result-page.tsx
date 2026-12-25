@@ -3,14 +3,20 @@ import {
   Card,
   CenterState,
   InfoRow,
+  Notice,
   PageTitle,
   Pill,
   ProgressBar,
   VoterShell,
 } from '@/common/components';
 import { errorMessage, isHttpError } from '@/common/lib';
-import { cn, formatNumber, formatPct } from '@/common/utils';
+import { cn, formatDateTime, formatNumber, formatPct } from '@/common/utils';
 import {
+  decisionView,
+  decisionsOf,
+  endedNotice,
+  isOpenBallot,
+  lastExtension,
   isRankedContest,
   outcomeHeadline,
   quorumPctOf,
@@ -61,23 +67,73 @@ export function ResultPage({ id }: ResultPage.Props) {
       </VoterShell>
     );
 
-  const turnoutPct = pctOf(result.ballots, result.electorate);
-  const errorPct = pctOf(Math.abs(result.issued - result.ballots), result.issued);
-  const limit = detail.rules?.errorLimitPct;
-
-  return (
-    <VoterShell tone="grouped" as="main" className="pt-[max(env(safe-area-inset-top),48px)]">
+  const contests = election.contests;
+  const decisions = decisionsOf(result.outcome);
+  const ended = endedNotice(result.status ?? detail.status);
+  const extended = lastExtension(result) ?? lastExtension(detail);
+  const open = isOpenBallot(result) || isOpenBallot(detail);
+  const header = (
+    <>
       <BackLink to="/" />
       <div className="mt-1 flex items-center gap-2">
         <Pill tone={badge.tone}>{badge.label}</Pill>
         <span className="text-ink-2 min-w-0 text-[13px] leading-[18px]">{election.title}</span>
       </div>
+    </>
+  );
+  const extensionNote = extended && (
+    <Notice tone="accent" className="mt-3">
+      투표 기간을 {formatDateTime(extended.closesAt)}까지 연장한 선거예요.
+      {extended.reason ? ` 이유: ${extended.reason}` : ''}
+    </Notice>
+  );
+
+  // 취소·미개표 종결·무효 처리: 득표가 없고 공고만 있다
+  if (ended || result.counts === null) {
+    const notice = ended ?? { title: '결과가 없어요', lead: '' };
+    const pct = result.outcome?.turnoutPct;
+    return (
+      <VoterShell tone="grouped" as="main" className="pt-[max(env(safe-area-inset-top),48px)]">
+        {header}
+        <PageTitle className="mt-2.5">{notice.title}</PageTitle>
+        <p className="text-ink-2 m-0 mt-2 text-[15px] leading-[22px]">{notice.lead}</p>
+        <Card className="mt-5 flex flex-col gap-3.5">
+          <InfoRow label="이유">{result.endedReason ?? '적지 않았어요'}</InfoRow>
+          {result.endedAt && (
+            <InfoRow label="처리한 시각">{formatDateTime(result.endedAt)}</InfoRow>
+          )}
+          {result.electorate !== null && (
+            <InfoRow label="선거인">{formatNumber(result.electorate)}명</InfoRow>
+          )}
+          {result.issued !== null && result.electorate !== null && (
+            <InfoRow label="투표율">
+              {formatPct(pct ?? pctOf(result.issued, result.electorate))} (
+              {formatNumber(result.issued)}명 참여)
+            </InfoRow>
+          )}
+          {quorum !== null && <InfoRow label="개표 기준">투표율 {formatPct(quorum)} 이상</InfoRow>}
+        </Card>
+        {extensionNote}
+      </VoterShell>
+    );
+  }
+
+  const ballots = result.ballots ?? 0;
+  const electorate = result.electorate ?? 0;
+  const issued = result.issued ?? 0;
+  const turnoutPct = pctOf(ballots, electorate);
+  const errorPct = pctOf(Math.abs(issued - ballots), issued);
+  const limit = detail.rules?.errorLimitPct;
+
+  return (
+    <VoterShell tone="grouped" as="main" className="pt-[max(env(safe-area-inset-top),48px)]">
+      {header}
       <PageTitle className="mt-2.5">
-        {outcomeHeadline(result.outcome) ?? '결과가 공표됐어요'}
+        {outcomeHeadline(result.outcome, contests) ?? '결과가 공표됐어요'}
       </PageTitle>
 
-      {election.contests.map((contest, k) => {
-        const counts = result.counts[k] ?? [];
+      {contests.map((contest, k) => {
+        const counts = result.counts?.[k] ?? [];
         const total = counts.reduce((a, b) => a + b, 0);
         const top = Math.max(...counts, 0);
         const ranked = isRankedContest(contest)
@@ -94,12 +150,27 @@ export function ResultPage({ id }: ResultPage.Props) {
               <RankedResult report={ranked} />
             </Card>
           );
+        const decision = decisions[k] ? decisionView(decisions[k], contest.options) : null;
         return (
           <Card key={k} className={cn('flex flex-col gap-5', k === 0 ? 'mt-5' : 'mt-3')}>
-            {election.contests.length > 1 && (
+            {contests.length > 1 && (
               <span className="text-ink-2 text-[13px] leading-[18px] font-semibold">
                 {contest.title || `문항 ${k + 1}`}
               </span>
+            )}
+            {decision && (
+              <div className="flex flex-col gap-1.5">
+                <span
+                  className={cn(
+                    'text-[19px] leading-[26px] font-bold tracking-[-0.3px]',
+                    decision.tone === 'positive' && 'text-positive',
+                    decision.tone === 'warning' && 'text-warning',
+                  )}
+                >
+                  {decision.verdict}
+                </span>
+                <span className="text-ink-2 text-[13px] leading-[18px]">{decision.detail}</span>
+              </div>
             )}
             {contest.options.map((option, o) => {
               const n = counts[o] ?? 0;
@@ -132,7 +203,7 @@ export function ResultPage({ id }: ResultPage.Props) {
 
       <div className="mt-3 grid grid-cols-3 gap-2.5">
         <Stat label="투표율" value={formatPct(turnoutPct)}>
-          {formatNumber(result.ballots)} / {formatNumber(result.electorate)}명
+          {formatNumber(ballots)} / {formatNumber(electorate)}명
         </Stat>
         <Stat
           label="개표 기준"
@@ -147,15 +218,23 @@ export function ResultPage({ id }: ResultPage.Props) {
       </div>
 
       <Card className="mt-3 flex flex-col gap-3.5">
-        <InfoRow label="투표권 발급 / 제출된 표">
-          {formatNumber(result.issued)} / {formatNumber(result.ballots)}
+        <InfoRow label={open ? '투표한 사람 / 센 표' : '투표권 발급 / 제출된 표'}>
+          {formatNumber(issued)} / {formatNumber(ballots)}
         </InfoRow>
-        <InfoRow label="선거인">{formatNumber(result.electorate)}명</InfoRow>
+        <InfoRow label="선거인">{formatNumber(electorate)}명</InfoRow>
       </Card>
+      {extensionNote}
 
-      <div className="mt-auto pt-8">
-        <BoardCheckPanel election={election} boxUrl={detail.boxUrl} buttonVariant="surface" />
-      </div>
+      {open ? (
+        <Notice tone="neutral" className="mt-3" icon={false}>
+          기명투표로 진행한 선거예요. 투표함과 암호화를 쓰지 않아서 게시판 검증은 없어요. 누가
+          무엇을 골랐는지는 선거 관리자만 볼 수 있어요.
+        </Notice>
+      ) : (
+        <div className="mt-auto pt-8">
+          <BoardCheckPanel election={election} boxUrl={detail.boxUrl} buttonVariant="surface" />
+        </div>
+      )}
     </VoterShell>
   );
 }

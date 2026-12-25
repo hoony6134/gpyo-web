@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
-import { materialsOf } from './election-view';
+import { type Decision } from '@/features/election/models';
+
+import {
+  OPEN_BALLOT_NOTICE,
+  decisionView,
+  decisionsOf,
+  endedNotice,
+  isOpenBallot,
+  lastExtension,
+  materialsOf,
+  milestoneName,
+  milestoneProgress,
+  milestoneText,
+  milestonesOf,
+  outcomeHeadline,
+  phaseOf,
+} from './election-view';
 
 const policy = { kind: 'POLICY' as const, title: '정책자료집', url: 'https://example.org/p.pdf' };
 const election = { contests: [{ title: '하우스장', options: ['김하늘', '박바다', '기권'] }] };
@@ -47,5 +63,168 @@ describe('후보의 참고 자료', () => {
     shifted[0].options.reverse();
     expect(of(shifted, 0, 0)).toEqual([]);
     expect(of(shifted, 0, 2)).toEqual([]);
+  });
+});
+
+describe('결과의 판정을 읽는 말', () => {
+  const decision = (over: Partial<Decision>): Decision => ({
+    rule: 'PLURALITY',
+    subject: 'MOTION',
+    result: 'ELECTED',
+    winner: 0,
+    leading: [0],
+    cast: 10,
+    valid: 9,
+    abstain: 1,
+    denominator: null,
+    needed: null,
+    votes: 6,
+    ...over,
+  });
+  const options = ['김하늘', '박바다', '기권'];
+
+  it('당선자의 이름과 득표를 알려 준다', () => {
+    const view = decisionView(decision({}), options);
+    expect(view.verdict).toBe('김하늘 당선');
+    expect(view.detail).toContain('6표');
+    expect(view.tone).toBe('positive');
+  });
+
+  it('찬반은 무엇을 묻는지에 따라 가결과 부결, 당선과 낙선으로 말한다', () => {
+    const base = { rule: 'MAJORITY_VALID' as const, winner: null, needed: 5 };
+    expect(decisionView(decision({ ...base, result: 'PASSED' }), ['찬성', '반대']).verdict).toBe(
+      '가결',
+    );
+    expect(decisionView(decision({ ...base, result: 'REJECTED' }), ['찬성', '반대']).verdict).toBe(
+      '부결',
+    );
+    const candidate = { ...base, subject: 'CANDIDATE' as const };
+    expect(
+      decisionView(decision({ ...candidate, result: 'PASSED' }), ['찬성', '반대']).verdict,
+    ).toBe('당선');
+    expect(
+      decisionView(decision({ ...candidate, result: 'REJECTED' }), ['찬성', '반대']).verdict,
+    ).toBe('낙선');
+  });
+
+  it('동률과 과반 미달은 당선자를 정하지 않고 경고로 보여 준다', () => {
+    const tie = decisionView(decision({ result: 'TIE', winner: null, leading: [0, 1] }), options);
+    expect(tie.verdict).toBe('동률');
+    expect(tie.detail).toContain('김하늘, 박바다');
+    expect(tie.tone).toBe('warning');
+    const none = decisionView(
+      decision({ result: 'NO_MAJORITY', rule: 'MAJORITY_CAST', winner: null, needed: 6 }),
+      options,
+    );
+    expect(none.verdict).toBe('당선자 없음');
+    expect(none.detail).toContain('6표가 필요했어요');
+  });
+
+  it('문항이 하나면 그 판정을, 여럿이면 문항 수를 제목으로 쓴다', () => {
+    const one = { decisions: [decision({})] };
+    expect(outcomeHeadline(one, [{ options }])).toBe('김하늘 당선');
+    expect(outcomeHeadline({ decisions: [decision({}), decision({})] }, [{ options }])).toBe(
+      '2개 문항의 결과가 나왔어요',
+    );
+    // 옛 서버의 결과에는 판정이 없다
+    expect(outcomeHeadline({ turnoutPct: 50 }, [{ options }])).toBeNull();
+    expect(decisionsOf(null)).toEqual([]);
+  });
+});
+
+describe('끝난 선거와 연장, 기명투표', () => {
+  it('취소, 미개표 종결, 무효 처리에만 공고 문구가 있다', () => {
+    for (const status of ['CLOSED_UNOPENED', 'CANCELLED', 'INVALIDATED'] as const)
+      expect(endedNotice(status)?.title).toBeTruthy();
+    for (const status of ['DRAFT', 'OPEN', 'CLOSED', 'PUBLISHED'] as const)
+      expect(endedNotice(status)).toBeNull();
+    expect(phaseOf('CANCELLED')).toBe('ended');
+  });
+
+  it('가장 최근 연장을 찾는다', () => {
+    const first = {
+      round: 1,
+      previousClosesAt: '2027-01-14T11:00:00Z',
+      closesAt: '2027-01-14T13:00:00Z',
+      reason: '투표율 미달',
+      decidedAt: '2027-01-14T10:00:00Z',
+    };
+    const second = { ...first, round: 2, closesAt: '2027-01-14T15:00:00Z' };
+    expect(lastExtension({ extensions: [first, second] })).toBe(second);
+    expect(lastExtension({ extensions: [] })).toBeNull();
+    expect(lastExtension(undefined)).toBeNull();
+  });
+
+  it('기명투표인지는 선거의 ballotType 으로만 정한다', () => {
+    expect(isOpenBallot({ ballotType: 'OPEN' })).toBe(true);
+    expect(isOpenBallot({ ballotType: 'SECRET' })).toBe(false);
+    expect(isOpenBallot({})).toBe(false);
+    expect(OPEN_BALLOT_NOTICE).toContain('이름과 함께 기록');
+  });
+});
+
+describe('투표율 마일스톤', () => {
+  const at = (percent: number, electorate: number, voted: number) => {
+    const [m] = milestoneProgress([{ percent }], electorate, voted);
+    return [m.reached, m.remaining];
+  };
+
+  it('도달 여부와 남은 사람 수를 개표 기준과 같은 셈법으로 정한다', () => {
+    expect(at(50, 74, 0)).toEqual([false, 37]);
+    expect(at(50, 74, 36)).toEqual([false, 1]);
+    expect(at(50, 74, 37)).toEqual([true, 0]);
+    // 선거인이 홀수면 절반을 넘겨야 50%다
+    expect(at(50, 75, 37)).toEqual([false, 1]);
+    expect(at(50, 75, 38)).toEqual([true, 0]);
+    expect(at(100, 3, 3)).toEqual([true, 0]);
+    expect(at(50, 10, 9)).toEqual([true, 0]);
+  });
+
+  it('소수 첫째 자리 퍼센트를 부동소수 오차 없이 견준다', () => {
+    expect(at(33.3, 3, 0)).toEqual([false, 1]);
+    expect(at(33.4, 3, 1)).toEqual([false, 1]);
+    expect(at(66.7, 3, 2)).toEqual([false, 1]);
+    expect(at(0.1, 1000, 1)).toEqual([true, 0]);
+    expect(at(0.1, 1000, 0)).toEqual([false, 1]);
+    // 0.7 * 10 은 부동소수로 7.000000000000001 이지만 7 로 센다
+    expect(at(0.7, 1000, 7)).toEqual([true, 0]);
+    expect(at(14.3, 7, 1)).toEqual([false, 1]);
+    expect(at(14.2, 7, 1)).toEqual([true, 0]);
+  });
+
+  it('선거인이 없으면 도달하지 않은 것으로 본다', () => {
+    expect(at(50, 0, 0)).toEqual([false, 0]);
+  });
+
+  it('상태를 읽는 말로 바꾼다', () => {
+    expect(milestoneText({ percent: 50, reached: true, remaining: 0 })).toBe('마일스톤 50% 달성');
+    expect(milestoneText({ percent: 50, reached: false, remaining: 37 })).toBe(
+      '마일스톤 50%까지 37명 남았어요',
+    );
+    expect(
+      milestoneText({ percent: 66.7, label: '총투표 성립', reached: false, remaining: 1234 }),
+    ).toBe('총투표 성립 66.7%까지 1,234명 남았어요');
+    // 선거인이 적어 인원수를 감추면 남은 수를 말하지 않는다
+    expect(milestoneText({ percent: 50, reached: false })).toBe('마일스톤 50%에 아직 못 미쳤어요');
+    expect(milestoneText({ percent: 50, reached: null })).toBe(
+      '마일스톤 50%, 마감 뒤에 알 수 있어요',
+    );
+    expect(milestoneName({ percent: 75, label: ' 목표 ' })).toBe('목표 75%');
+  });
+
+  it('설정에서 마일스톤을 낮은 것부터 읽고, 잘못된 값은 버린다', () => {
+    expect(milestonesOf(undefined)).toEqual([]);
+    expect(milestonesOf({ milestones: 'x' })).toEqual([]);
+    expect(
+      milestonesOf({
+        milestones: [
+          { percent: 75, label: '목표' },
+          { percent: 50 },
+          { percent: 0 },
+          null,
+          { percent: 120 },
+        ],
+      }),
+    ).toEqual([{ percent: 50 }, { percent: 75, label: '목표' }]);
   });
 });

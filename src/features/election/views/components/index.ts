@@ -1,5 +1,6 @@
 export * from './board-check-panel';
 export * from './material-links';
+export * from './milestone-list';
 export * from './option-card';
 export * from './org-name';
 export * from './query-state';

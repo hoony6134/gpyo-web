@@ -22,16 +22,23 @@ import {
   formatRemaining,
 } from '@/common/utils';
 import {
+  OPEN_BALLOT_NOTICE,
   TokenUnavailableError,
+  endedNotice,
   isAbstain,
+  isOpenBallot,
+  lastExtension,
   materialsOf,
   methodLabel,
   phaseOf,
+  milestoneName,
+  milestonesOf,
   quorumPctOf,
   statusBadge,
   useElection,
   useIssueToken,
   useLocalVote,
+  useMyOpenBallot,
   useTurnout,
 } from '@/features/election/viewmodels';
 
@@ -50,6 +57,8 @@ export function DetailPage({ id }: DetailPage.Props) {
   const turnoutQuery = useTurnout(id, { enabled: showProgress });
   const local = useLocalVote(id);
   const issue = useIssueToken(detail);
+  const openBallot = isOpenBallot(detail);
+  const mine = useMyOpenBallot(id, openBallot && !!detail?.me.eligible);
 
   if (!detail) return <QueryState tone="grouped" loading={query.isPending} error={query.error} />;
 
@@ -58,11 +67,16 @@ export function DetailPage({ id }: DetailPage.Props) {
   const badge = statusBadge(status);
   const turnout = turnoutQuery.data?.state === 'ok' ? turnoutQuery.data.turnout : null;
   const quorum = quorumPctOf(detail.rules);
+  const extended = lastExtension(detail);
+  const ended = endedNotice(status);
+  const myChoices = mine.data?.choices ?? null;
 
   const start = () =>
-    issue.mutate(undefined, {
-      onSuccess: () => navigate({ to: '/elections/$id/vote', params: { id } }),
-    });
+    openBallot
+      ? void navigate({ to: '/elections/$id/vote', params: { id } })
+      : issue.mutate(undefined, {
+          onSuccess: () => navigate({ to: '/elections/$id/vote', params: { id } }),
+        });
 
   return (
     <VoterShell tone="grouped" as="main">
@@ -79,6 +93,23 @@ export function DetailPage({ id }: DetailPage.Props) {
       </div>
       <OrgName org={detail.org} className="mt-2.5 text-sm leading-5" />
       <PageTitle className={detail.org ? 'mt-1' : 'mt-2.5'}>{election.title}</PageTitle>
+
+      {ended && (
+        <Notice tone="warning" className="mt-5">
+          {ended.title}. {detail.endedReason ? `이유: ${detail.endedReason}` : ended.lead}
+        </Notice>
+      )}
+      {extended && !ended && (
+        <Notice tone="accent" className="mt-5">
+          투표 기간이 연장됐어요. 새 마감은 {formatDateTime(extended.closesAt)}이에요.
+          {extended.reason ? ` 이유: ${extended.reason}` : ''}
+        </Notice>
+      )}
+      {openBallot && !ended && (
+        <Notice tone="warning" className={extended ? 'mt-3' : 'mt-5'}>
+          {OPEN_BALLOT_NOTICE}
+        </Notice>
+      )}
 
       {turnout && (
         <Card className="mt-5 flex flex-col gap-3.5">
@@ -101,6 +132,13 @@ export function DetailPage({ id }: DetailPage.Props) {
         <InfoRow label="투표 기간">{formatPeriod(detail.opensAt, detail.closesAt)}</InfoRow>
         <InfoRow label="방식">{methodLabel(detail)}</InfoRow>
         {quorum !== null && <InfoRow label="개표 기준">투표율 {formatPct(quorum)} 이상</InfoRow>}
+        {milestonesOf(detail.rules).length > 0 && (
+          <InfoRow label="마일스톤">
+            {milestonesOf(detail.rules)
+              .map((m) => milestoneName(m))
+              .join(', ')}
+          </InfoRow>
+        )}
         <InfoRow label="내 선거권">
           {me.eligible ? (
             <span className="text-positive flex items-center justify-end gap-1.5">
@@ -110,9 +148,21 @@ export function DetailPage({ id }: DetailPage.Props) {
             <span className="text-warning">명부에 없어요</span>
           )}
         </InfoRow>
-        {me.eligible && (
+        {extended && (
+          <InfoRow label="원래 마감">
+            {formatDateTime(detail.extensions![0].previousClosesAt)}
+          </InfoRow>
+        )}
+        {me.eligible && !openBallot && (
           <InfoRow label="투표권">
             {me.tokenIssuedAt ? `${formatDateTime(me.tokenIssuedAt)} 발급` : '아직 받지 않았어요'}
+          </InfoRow>
+        )}
+        {me.eligible && openBallot && (
+          <InfoRow label="내 표">
+            {myChoices
+              ? myChoices.map((c, k) => election.contests[k]?.options[c] ?? '').join(', ')
+              : '아직 내지 않았어요'}
           </InfoRow>
         )}
       </Card>
@@ -166,14 +216,31 @@ export function DetailPage({ id }: DetailPage.Props) {
           <Button block disabled>
             {formatDateTime(detail.opensAt)} 시작
           </Button>
-        ) : phase === 'published' ? (
+        ) : phase === 'published' || phase === 'ended' ? (
           <Link to="/elections/$id/result" params={{ id }} className={buttonClass({ block: true })}>
-            결과 보기
+            {phase === 'ended' ? '공고 보기' : '결과 보기'}
           </Link>
         ) : phase === 'counting' ? (
           <Button block disabled>
             개표를 기다리고 있어요
           </Button>
+        ) : openBallot ? (
+          myChoices ? (
+            <>
+              <Button block disabled>
+                투표를 마쳤어요
+              </Button>
+              {election.allowRevote && (
+                <Button block variant="surface" onClick={start}>
+                  다시 투표하기
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button block disabled={mine.isPending} onClick={start}>
+              투표하기
+            </Button>
+          )
         ) : local.receipt ? (
           <>
             <Link to="/elections/$id/done" params={{ id }} className={buttonClass({ block: true })}>

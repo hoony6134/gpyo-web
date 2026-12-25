@@ -14,10 +14,13 @@ import {
 import { errorMessage, isHttpError } from '@/common/lib';
 import { formatDeadline, formatReceipt } from '@/common/utils';
 import {
+  OPEN_BALLOT_NOTICE,
   choiceLabel,
   isAbstain,
+  isOpenBallot,
   useBallotAudit,
   useBallotDraft,
+  useCastOpenBallot,
   useElection,
   useSubmitBallot,
 } from '@/features/election/viewmodels';
@@ -30,15 +33,21 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
   const detail = query.data;
   const draft = useBallotDraft(id);
   const { audit, open, save } = useBallotAudit(detail);
-  const submit = useSubmitBallot(detail);
+  const secret = useSubmitBallot(detail);
+  const named = useCastOpenBallot(detail);
+  const openBallot = isOpenBallot(detail);
+  const submit = openBallot ? named : secret;
 
   if (!detail) return <QueryState loading={query.isPending} error={query.error} />;
   // 고른 내용은 메모리에만 있다. 새로 고쳤으면 다시 고른다.
-  if (!draft.prepared && !submit.isSuccess && !submit.isPending)
+  const ready = openBallot
+    ? draft.choices.length > 0 && draft.choices.every((c) => c !== null)
+    : !!draft.prepared;
+  if (!ready && !submit.isSuccess && !submit.isPending)
     return <Navigate to="/elections/$id/vote" params={{ id }} replace />;
 
   const { election } = detail;
-  const choices = draft.prepared?.choices ?? [];
+  const choices = openBallot ? (draft.choices as number[]) : (draft.prepared?.choices ?? []);
   const used = isHttpError(submit.error, 409);
 
   return (
@@ -88,12 +97,16 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
       </div>
 
       <div className="mt-6 flex flex-col gap-4 px-1">
-        <InfoRow label="방식">비밀투표</InfoRow>
+        <InfoRow label="방식">{openBallot ? '기명투표' : '비밀투표'}</InfoRow>
         <InfoRow label="마감">{formatDeadline(detail.closesAt)}</InfoRow>
         <InfoRow label="제출 후 수정">{election.allowRevote ? '가능' : '불가'}</InfoRow>
       </div>
 
-      {audit ? (
+      {openBallot ? (
+        <Notice tone="warning" className="mt-5">
+          {OPEN_BALLOT_NOTICE}
+        </Notice>
+      ) : audit ? (
         <div className="mt-5 flex flex-col gap-3">
           <Notice tone={audit.ok ? 'positive' : 'negative'}>
             {audit.ok
@@ -137,7 +150,11 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
       <BottomCta>
         {submit.isError && (
           <Notice tone="negative">
-            {used ? '이 투표권으로는 이미 투표했어요.' : errorMessage(submit.error)}
+            {used
+              ? openBallot
+                ? '이미 투표했어요.'
+                : '이 투표권으로는 이미 투표했어요.'
+              : errorMessage(submit.error)}
           </Notice>
         )}
         <div className="flex gap-2.5">
@@ -150,13 +167,13 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
           </Link>
           <Button
             className="flex-[1.4]"
-            disabled={submit.isPending || !draft.prepared || audit?.ok === false}
-            onClick={() =>
-              submit.mutate(undefined, {
-                onSuccess: () =>
-                  navigate({ to: '/elections/$id/done', params: { id }, replace: true }),
-              })
-            }
+            disabled={submit.isPending || !ready || audit?.ok === false}
+            onClick={() => {
+              const onSuccess = () =>
+                navigate({ to: '/elections/$id/done', params: { id }, replace: true });
+              if (openBallot) named.mutate(undefined, { onSuccess });
+              else secret.mutate(undefined, { onSuccess });
+            }}
           >
             {submit.isPending ? '제출하는 중' : '제출하기'}
           </Button>
