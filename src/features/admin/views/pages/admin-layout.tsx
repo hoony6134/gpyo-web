@@ -7,7 +7,6 @@ import { errorMessage } from '@/common/lib';
 import { useApprovalsWaiting } from '@/features/admin/viewmodels';
 import { checkForUpdate } from '@/features/pwa/viewmodels';
 
-
 const baseItems: AdminShell.Item[] = [
   { label: '홈', link: { to: '/admin' }, exact: true },
   { label: '선거', link: { to: '/admin/elections' } },

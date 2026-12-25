@@ -172,6 +172,13 @@ async function rosterScenario({ page, go, shot, problems, backends, label }) {
 
   await go(page, '/admin/roster');
   await page.getByRole('heading', { name: '2026-2 하우스 거주자', level: 1 }).waitFor();
+  // 위치 표시에서 다른 명단으로 바꿀 수 있다
+  const crumb = page.getByRole('navigation', { name: '명단 위치' }).getByLabel('명단 바꾸기');
+  await crumb.selectOption({ label: '2026-1 신입생' });
+  await page.getByRole('heading', { name: '2026-1 신입생', level: 1 }).waitFor();
+  await shot(page, `roster-${label}-00-crumbs`);
+  await crumb.selectOption({ label: '2026-2 하우스 거주자' });
+  await page.getByRole('heading', { name: '2026-2 하우스 거주자', level: 1 }).waitFor();
   const table = page.getByRole('table');
   await table.getByRole('rowheader', { name: '20245001' }).waitFor();
   // 메일이 있는 명단: 메일 열이 보인다. 학번은 그대로 보이고, 가리기를 켜면 가려진다.

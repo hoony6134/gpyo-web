@@ -41,6 +41,7 @@ import {
   AdminTable,
   ChipSelect,
   HouseImportCard,
+  RosterCrumbs,
   RosterManage,
   StatTile,
   Td,
@@ -136,7 +137,27 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   return (
     <>
       <AdminHeader
-        eyebrow="명단"
+        eyebrow={
+          <RosterCrumbs
+            levels={[
+              {
+                label: '단체',
+                value: org,
+                options: orgs.map((o) => ({ id: o.id, name: o.name })),
+                onPick: (id) => {
+                  setPickedOrg(id);
+                  pickGroup('');
+                },
+              },
+              {
+                label: '명단',
+                value: group?.id,
+                options: (groups.data ?? []).map((g) => ({ id: g.id, name: g.name })),
+                onPick: pickGroup,
+              },
+            ]}
+          />
+        }
         title={group?.name ?? '명단을 만들어 주세요'}
         actions={
           group && (

@@ -10,6 +10,7 @@ export * from './tie-break-card';
 export * from './visibility-card';
 export * from './visibility-field';
 export * from './setting-row';
+export * from './roster-crumbs';
 export * from './roster-manage';
 export * from './template-picker';
 export * from './role-matrix';
