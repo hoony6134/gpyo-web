@@ -84,10 +84,15 @@ export const blockingReason = (e: BlockingElection): string =>
 
 /** auto: 머리글을 보고 서버가 고른다 */
 export type TemplateChoice = 'auto' | RosterTemplateId;
-export type RosterDraft = { file: File } | { text: string };
+/** rows: 하우스 사이트에서 가져와 이미 행으로 나뉜 명단 */
+export type RosterDraft = { file: File } | { text: string } | { rows: RosterRow[] };
 
 /** 서버로 보낼 모양. 붙여 넣은 글은 기본 양식이면 여기서 행으로 나누고, 호실배정표면 글 그대로 보낸다. */
 export function sourceOf(draft: RosterDraft, choice: TemplateChoice): RosterSource {
+  if ('rows' in draft) {
+    if (draft.rows.length === 0) throw new Error('명단에 넣을 사람이 없어요.');
+    return { rows: draft.rows };
+  }
   const template = choice === 'auto' ? undefined : choice;
   if ('file' in draft) return { file: draft.file, ...(template ? { template } : {}) };
   if (choice === 'housing' || (choice === 'auto' && looksLikeHousing(draft.text)))
