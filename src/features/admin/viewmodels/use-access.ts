@@ -7,10 +7,15 @@ import {
   type GrantRole,
   type GrantScope,
   type Org,
+  type QuotaRequest,
   adminApi,
 } from '@/features/admin/models';
 
 export {
+  type MyQuota,
+  type Org,
+  type QuotaRequest,
+  type QuotaReviewItem,
   type AuditCheck,
   type AuditEntry,
   type GrantItem,
@@ -120,6 +125,7 @@ export function scopeChoices(access: Access, orgs: Org[] | undefined): ScopeChoi
 const permissionLabels: Record<string, string> = {
   'org.create': '단체 만들기',
   'org.verify': '단체 확인 표시',
+  'org.quota': '단체 수 한도 심사',
   'election.create': '선거 만들기',
   'election.edit': '선거 고치기',
   'election.freeze': '선거 확정',
@@ -141,7 +147,8 @@ export const permissionLabel = (permission: string) => permissionLabels[permissi
 export function accessErrorMessage(e: unknown): string {
   if (isHttpError(e, 403)) {
     if (e.code === 'GRANT_EXCEEDS_OWN') return '내가 가진 것보다 큰 권한은 줄 수 없어요.';
-    if (e.code === 'ORG_LIMIT') return e.message;
+    if (e.code === 'ORG_LIMIT')
+      return '만들 수 있는 단체 수를 다 썼어요. 더 필요하면 한도를 늘려 달라고 요청해 주세요.';
     return '이 일을 할 권한이 없어요. 단체 관리자에게 권한을 받아 주세요.';
   }
   if (isHttpError(e, 404)) return '찾지 못했어요. 이미 지워졌거나 바뀌었을 수 있어요.';
@@ -179,11 +186,26 @@ export function useCreateOrg() {
       Promise.all([
         qc.invalidateQueries({ queryKey: ['orgs'] }),
         qc.invalidateQueries({ queryKey: ['me'] }),
+        qc.invalidateQueries({ queryKey: ['org-quota'] }),
       ]),
   });
 }
 
 /** 시스템 관리자: "확인된 단체" 표시를 붙이거나 뗀다. */
+export function useRenameOrg() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; name: string }) =>
+      client.renameOrg(input.id, input.name.trim().replace(/\s+/g, ' ')),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['orgs'] }),
+        qc.invalidateQueries({ queryKey: ['elections'] }),
+        qc.invalidateQueries({ queryKey: ['audit'] }),
+      ]),
+  });
+}
+
 export function useVerifyOrg() {
   const qc = useQueryClient();
   return useMutation({
@@ -193,6 +215,74 @@ export function useVerifyOrg() {
       Promise.all([
         qc.invalidateQueries({ queryKey: ['orgs'] }),
         qc.invalidateQueries({ queryKey: ['elections'] }),
+        qc.invalidateQueries({ queryKey: ['audit'] }),
+      ]),
+  });
+}
+
+// ── 단체 수 한도 ──
+
+export const QUOTA_REASON_MAX = 500;
+export const QUOTA_NOTE_MAX = 200;
+
+/** 내가 만들 수 있는 단체 수와 가장 최근에 낸 한도 요청 */
+export function useMyQuota(enabled = true) {
+  return useQuery({ queryKey: ['org-quota', 'mine'], queryFn: client.myQuota, enabled, retry });
+}
+
+/** 한도를 다 썼는지. 시스템 관리자는 한도가 없다. */
+export const quotaReached = (q: { quota: number; used: number; unlimited: boolean } | undefined) =>
+  !!q && !q.unlimited && q.used >= q.quota;
+
+/** 요청할 수 있는 수: 지금 한도보다 크고 max 이하인 정수 */
+export function quotaRequestError(
+  draft: { reason: string; requested: string },
+  q: { quota: number; max: number },
+): string | null {
+  const n = Number(draft.requested);
+  if (!/^\d+$/.test(draft.requested.trim()) || n <= q.quota)
+    return `지금 한도인 ${q.quota}개보다 큰 수를 적어 주세요.`;
+  if (n > q.max) return `한도는 ${q.max}개까지 요청할 수 있어요.`;
+  if (!draft.reason.trim()) return '왜 더 필요한지 적어 주세요.';
+  return null;
+}
+
+export function useRequestQuota() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (draft: { reason: string; requested: string }) =>
+      client.requestQuota({ reason: draft.reason.trim(), requested: Number(draft.requested) }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['org-quota'] }),
+  });
+}
+
+/** 시스템 관리자: 한도 요청 목록 */
+export function useQuotaInbox(enabled: boolean) {
+  return useQuery({
+    queryKey: ['org-quota', 'inbox'],
+    queryFn: client.quotaRequests,
+    enabled,
+    retry,
+  });
+}
+
+export type QuotaDecision =
+  | { id: string; approve: true; granted?: number; note?: string }
+  | { id: string; approve: false; note: string };
+
+export function useDecideQuota() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (d: QuotaDecision): Promise<QuotaRequest> =>
+      d.approve
+        ? client.approveQuota(d.id, {
+            ...(d.granted !== undefined ? { granted: d.granted } : {}),
+            ...(d.note?.trim() ? { note: d.note.trim() } : {}),
+          })
+        : client.rejectQuota(d.id, d.note.trim()),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['org-quota'] }),
         qc.invalidateQueries({ queryKey: ['audit'] }),
       ]),
   });
@@ -289,6 +379,10 @@ const actionLabels: Record<string, string> = {
   'org.create': '단체를 만들었어요',
   'org.verify': '확인된 단체로 표시했어요',
   'org.unverify': '확인 표시를 뗐어요',
+  'org.rename': '단체 이름을 바꿨어요',
+  'org.quota.request': '단체 수 한도를 늘려 달라고 요청했어요',
+  'org.quota.approve': '단체 수 한도를 늘렸어요',
+  'org.quota.reject': '단체 수 한도 요청을 돌려보냈어요',
   'grant.create': '권한을 줬어요',
   'grant.revoke': '권한을 회수했어요',
   'user.lookup': '학번으로 사람을 찾았어요',

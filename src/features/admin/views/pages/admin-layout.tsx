@@ -11,6 +11,7 @@ const items: AdminShell.Item[] = [
   { label: '선거', link: { to: '/admin/elections' } },
   { label: '명단', link: { to: '/admin/roster' } },
   { label: '수동 승인', link: { to: '/admin/approvals' } },
+  { label: '단체', link: { to: '/admin/orgs' } },
   { label: '권한', link: { to: '/admin/access' } },
 ];
 

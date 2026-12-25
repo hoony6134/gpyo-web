@@ -512,6 +512,33 @@ async function fakeBackends() {
     ],
     audit: [],
     chainOk: true,
+    // 만들 수 있는 단체 수와 내가 낸 한도 요청 (GET /org-quota-requests/mine)
+    quota: { quota: 10, used: 1, request: null },
+    // 시스템 관리자가 보는 한도 요청 (GET /org-quota-requests)
+    quotaInbox: [
+      {
+        id: 'qr1',
+        reason: '학과 행사마다 단체를 따로 두려고 해요.\n올해 행사가 열두 개 잡혀 있어요.',
+        requested: 20,
+        status: 'PENDING',
+        granted: null,
+        note: null,
+        createdAt: iso(-5),
+        decidedAt: null,
+        user: { id: 'u2', name: '나목련', studentId: '20245002', quota: 10, used: 10 },
+      },
+      {
+        id: 'qr0',
+        reason: '동아리 연합 행사',
+        requested: 15,
+        status: 'APPROVED',
+        granted: 15,
+        note: null,
+        createdAt: iso(-72),
+        decidedAt: iso(-70),
+        user: { id: 'u3', name: '도라지', studentId: '20245003', quota: 15, used: 11 },
+      },
+    ],
   };
   const isSystemAdmin = () => access.mine.some((g) => g.role === 'SYSTEM_ADMIN');
   const record = (action, resourceType, resourceId, detail = null, actorId = SESSION.user.id) => {
@@ -544,7 +571,12 @@ async function fakeBackends() {
   record('election.close.denied', 'ELECTION', 'e-g16', null, 'cku3r9x0b0001s8d2q7n5m4zz');
   record('token.issue', 'ELECTION', 'e-g16', null, 'cku3r9x0b0001s8d2q7n5m4zz');
   record('org.verify', 'ORGANIZATION', 'org1', { slug: 'house' }, 'cksysadmin000000000000000a');
-  const initialAccess = JSON.stringify({ orgs: access.orgs, grants: access.grants });
+  const initialAccess = JSON.stringify({
+    orgs: access.orgs,
+    grants: access.grants,
+    quota: access.quota,
+    quotaInbox: access.quotaInbox,
+  });
   const auditLength = access.audit.length;
   /** 시나리오가 바꾼 권한·단체·기록을 처음으로 돌린다 */
   access.reset = () => {
@@ -580,8 +612,15 @@ async function fakeBackends() {
           400,
           { code: 'ORG_NAME_INVALID', message: '단체 이름은 2자 이상 40자 이하로 적어 주세요.' },
         ];
-      if (name === '여섯 번째 단체')
-        return [403, { code: 'ORG_LIMIT', message: '한 사람이 만들 수 있는 단체는 5개까지예요.' }];
+      if (!isSystemAdmin() && access.quota.used >= access.quota.quota)
+        return [
+          403,
+          {
+            code: 'ORG_LIMIT',
+            message: `단체는 ${access.quota.quota}개까지 만들 수 있어요. 더 필요하면 한도를 늘려 달라고 요청해 주세요.`,
+          },
+        ];
+      access.quota.used += 1;
       const org = {
         id: `org${access.orgs.length + 1}`,
         slug: 'org-7c41d09e2a',
@@ -607,6 +646,74 @@ async function fakeBackends() {
         slug: org.slug,
       });
       return [200, org];
+    }
+    if ((r = m(/^\/orgs\/([^/]+)$/)) && method === 'PATCH') {
+      const org = access.orgs.find((o) => o.id === r[1]);
+      if (!org) return notFound;
+      if (!isSystemAdmin() && !access.mine.some((g) => g.resourceId === org.id))
+        return [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
+      const from = org.name;
+      org.name = String(body.name).trim();
+      // 확인된 단체가 이름을 바꾸면 표시가 떨어진다 (시스템 관리자가 바꿀 때는 그대로)
+      const unverified = org.verified && !isSystemAdmin();
+      if (unverified) org.verified = false;
+      record('org.rename', 'ORGANIZATION', org.id, { from, to: org.name, unverified });
+      return [200, org];
+    }
+    if (path === '/org-quota-requests/mine' && method === 'GET')
+      return [200, { ...access.quota, unlimited: isSystemAdmin(), max: 100 }];
+    if (path === '/org-quota-requests' && method === 'POST') {
+      if (access.quota.request?.status === 'PENDING')
+        return [
+          409,
+          { code: 'QUOTA_REQUEST_PENDING', message: '이미 낸 요청이 처리되기를 기다리고 있어요.' },
+        ];
+      access.quota.request = {
+        id: 'qr-mine',
+        reason: String(body.reason),
+        requested: body.requested,
+        status: 'PENDING',
+        granted: null,
+        note: null,
+        createdAt: new Date(NOW).toISOString(),
+        decidedAt: null,
+      };
+      record('org.quota.request', 'SYSTEM', null, {
+        requestId: 'qr-mine',
+        requested: body.requested,
+        quota: access.quota.quota,
+      });
+      return [201, access.quota.request];
+    }
+    if (path === '/org-quota-requests' && method === 'GET') {
+      if (!isSystemAdmin())
+        return [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
+      return [200, access.quotaInbox];
+    }
+    if ((r = m(/^\/org-quota-requests\/([^/]+)\/(approve|reject)$/)) && method === 'POST') {
+      if (!isSystemAdmin())
+        return [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
+      const item = access.quotaInbox.find((x) => x.id === r[1]);
+      if (!item) return notFound;
+      if (item.status !== 'PENDING')
+        return [409, { code: 'QUOTA_REQUEST_DECIDED', message: '이미 처리한 요청이에요.' }];
+      const approve = r[2] === 'approve';
+      Object.assign(item, {
+        status: approve ? 'APPROVED' : 'REJECTED',
+        granted: approve ? (body.granted ?? item.requested) : null,
+        note: body.note ?? null,
+        decidedAt: new Date(NOW).toISOString(),
+      });
+      if (approve) item.user.quota = item.granted;
+      // 감사 로그에는 사유와 메모를 적지 않는다
+      record(approve ? 'org.quota.approve' : 'org.quota.reject', 'SYSTEM', null, {
+        requestId: item.id,
+        userId: item.user.id,
+        requested: item.requested,
+        ...(approve ? { granted: item.granted } : {}),
+      });
+      const { user: _user, ...rest } = item;
+      return [200, rest];
     }
     if (m(/^\/orgs\/[^/]+\/groups$/) && path !== '/orgs/org1/groups' && method === 'GET')
       return [200, []];
@@ -1383,10 +1490,43 @@ async function fakeBackends() {
     await shot(page, `org-${label}-04-create-org`);
     await page.getByRole('button', { name: '단체 만들기' }).click();
     await page.getByText('단체 이름을 2자 이상 적어 주세요.').waitFor();
-    await page.getByLabel('단체 이름').fill('여섯 번째 단체');
-    await page.getByRole('button', { name: '단체 만들기' }).click();
-    await page.getByText('한 사람이 만들 수 있는 단체는 5개까지예요.').waitFor();
+    // 한도 10개를 다 쓴 사람: 만들 수 없고, 한도를 늘려 달라고 요청할 수 있다
+    backends.access.quota.used = 10;
+    await go(page, '/create');
+    await page.getByRole('heading', { name: '만들 수 있는 단체 10개를 다 썼어요' }).waitFor();
+    if (!(await page.getByRole('button', { name: '단체 만들기' }).isDisabled()))
+      problems.push('[org] 한도를 다 썼는데 단체 만들기를 누를 수 있어요');
+    const ask = page.getByRole('button', { name: '한도 늘려 달라고 요청하기' });
+    await ask.click();
+    await page.getByText('왜 더 필요한지 적어 주세요.').waitFor();
+    await page.getByLabel('바라는 단체 수').fill('10');
+    await ask.click();
+    await page.getByText('지금 한도인 10개보다 큰 수를 적어 주세요.').waitFor();
+    await page.getByLabel('바라는 단체 수').fill('20');
+    await page.getByLabel('사유').fill('학과 행사마다 단체를 따로 두려고 해요.');
     await shot(page, `org-${label}-04b-create-org-limit`);
+    await ask.click();
+    await page.getByText(/한도를 20개로 늘려 달라고/).waitFor();
+    if (backends.access.quota.request?.requested !== 20)
+      problems.push('[org] 한도 요청이 서버에 가지 않았어요');
+    if (JSON.stringify(backends.access.audit).includes('학과 행사'))
+      problems.push('[org] 한도 요청의 사유가 감사 로그에 남았어요');
+    if (await ask.count()) problems.push('[org] 대기 중인 요청이 있는데 또 요청할 수 있어요');
+    await shot(page, `org-${label}-04c-quota-pending`);
+    // 반려되면 운영진의 말이 보이고 다시 요청할 수 있다
+    Object.assign(backends.access.quota.request, {
+      status: 'REJECTED',
+      note: '어디에 쓰는지 조금 더 알려 주세요.',
+    });
+    await go(page, '/create');
+    await page.getByText('운영진의 말: 어디에 쓰는지 조금 더 알려 주세요.').waitFor();
+    await ask.waitFor();
+    await shot(page, `org-${label}-04d-quota-rejected`);
+    // 승인되면 한도가 늘고 다시 만들 수 있다
+    Object.assign(backends.access.quota, { quota: 20 });
+    Object.assign(backends.access.quota.request, { status: 'APPROVED', granted: 20, note: null });
+    await go(page, '/create');
+    await page.getByText('단체는 20개까지 만들 수 있어요. 지금까지 10개를 만들었어요.').waitFor();
     await page.getByLabel('단체 이름').fill('  지스트 보드게임 동아리 ');
     await page.getByRole('button', { name: '단체 만들기' }).click();
     // 만든 사람이 관리자가 되고, 명단부터 만들도록 관리 화면으로 간다
@@ -1401,6 +1541,30 @@ async function fakeBackends() {
     await go(page, '/create');
     await page.getByText('투표 규칙을 정해 주세요').waitFor();
     backends.access.reset();
+
+    // 로그아웃: 먼저 묻고, 취소하면 그대로, 확인하면 로그인 화면으로
+    await go(page, '/');
+    const logout = page.getByRole('button', { name: '로그아웃', exact: true });
+    await logout.click();
+    const dialog = page.getByRole('dialog', { name: '로그아웃할까요?' });
+    await dialog.waitFor();
+    if ((await dialog.getAttribute('aria-modal')) !== 'true')
+      problems.push('[logout] 확인 창에 aria-modal 이 없어요');
+    if (!(await dialog.evaluate((el) => el.contains(document.activeElement))))
+      problems.push('[logout] 확인 창이 열렸는데 초점이 안으로 가지 않았어요');
+    await shot(page, `org-${label}-06-logout-confirm`);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await logout.click();
+    await dialog.getByRole('button', { name: '취소' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    if (!(await page.evaluate(() => sessionStorage.length + localStorage.length)))
+      problems.push('[logout] 취소했는데 저장된 것이 없어요');
+    await page.getByText('제16대 G하우스장 선거').first().waitFor();
+    await logout.click();
+    await dialog.getByRole('button', { name: '로그아웃' }).click();
+    await page.getByRole('button', { name: '인포팀 계정으로 계속하기' }).waitFor();
+    if (await logout.count()) problems.push('[logout] 확인했는데 로그아웃되지 않았어요');
     await context.close();
   }
 
@@ -1527,8 +1691,7 @@ async function fakeBackends() {
     await page.getByText('나목련').waitFor();
     await page.getByLabel('감사 로그를 볼 범위').selectOption('e-g16');
     await page.getByText('선거를 확정했어요').waitFor();
-    if (await page.getByRole('heading', { name: '단체', exact: true }).count())
-      problems.push('[access] 시스템 관리자가 아닌데 단체 목록이 보여요');
+    await page.getByRole('link', { name: '단체 화면으로 가기' }).waitFor();
     await shot(page, `admin-${label}-07-access`);
     {
       const give = page.getByRole('button', { name: '권한 주기' });
@@ -1553,14 +1716,76 @@ async function fakeBackends() {
       if (calls[calls.length - 1]?.method !== 'GET' || !calls.some((c) => c.method === 'DELETE'))
         problems.push('[access] 회수한 뒤에 목록을 새로 받지 않았어요');
     }
-    // 시스템 관리자: 단체 확인 표시, 전체 기록, 체인 확인
-    backends.access.mine = [backends.access.orgAdminGrant, backends.access.systemAdminGrant];
-    await go(page, '/admin/access');
+    // 단체: 단체 관리자. 이름 바꾸기, 관리자 더하기와 회수, 만들 수 있는 수
+    await go(page, '/admin/orgs');
     await page.getByRole('heading', { name: '단체', exact: true }).waitFor();
+    await page.getByText('10개 중 1개').waitFor();
+    await page.getByRole('button', { name: '하우스연합회 관리자 김지스트 권한 회수' }).waitFor();
+    if (await page.getByRole('heading', { name: '모든 단체' }).count())
+      problems.push('[orgs] 시스템 관리자가 아닌데 모든 단체 목록이 보여요');
+    if (await page.getByRole('heading', { name: '단체 수 한도 요청' }).count())
+      problems.push('[orgs] 시스템 관리자가 아닌데 한도 요청 심사가 보여요');
+    await shot(page, `admin-${label}-08-orgs`);
+    {
+      const addId = page.getByLabel('하우스연합회 관리자로 더할 사람의 학번');
+      await addId.fill('20245002');
+      await page.getByRole('button', { name: '관리자 더하기' }).click();
+      await page.getByText('나목련 님을 단체 관리자로 더했어요.').waitFor();
+      const revoke = page.getByRole('button', { name: '하우스연합회 관리자 나목련 권한 회수' });
+      await revoke.waitFor();
+      page.once('dialog', (d) => d.accept());
+      await revoke.click();
+      await revoke.waitFor({ state: 'detached' });
+      // 확인된 단체가 이름을 바꾸면 표시가 떨어진다고 미리 알려 준다
+      await page.getByRole('button', { name: '하우스연합회 이름 바꾸기' }).click();
+      const newName = page.getByLabel('하우스연합회 새 이름');
+      await newName.fill('가');
+      await page.getByText('단체 이름을 2자 이상 적어 주세요.').waitFor();
+      await newName.fill('하우스 연합회');
+      await page.getByText(/이름을 바꾸면 확인 표시가 떨어져요/).waitFor();
+      await shot(page, `admin-${label}-08b-orgs-rename`);
+      page.once('dialog', (d) => d.accept());
+      await page.getByRole('button', { name: '이름 저장' }).click();
+      await page.getByRole('button', { name: '하우스 연합회 이름 바꾸기' }).waitFor();
+      const renamed = backends.access.orgs.find((o) => o.id === 'org1');
+      if (renamed.name !== '하우스 연합회' || renamed.verified)
+        problems.push(`[orgs] 이름 바꾸기가 서버에 반영되지 않았어요: ${JSON.stringify(renamed)}`);
+      await page.getByRole('link', { name: '새 단체 만들기' }).click();
+      await page.getByRole('heading', { name: /투표를 열 단체를/ }).waitFor();
+      backends.access.reset();
+    }
+    // 단체: 시스템 관리자. 한도 요청 심사와 확인 표시
+    backends.access.mine = [backends.access.orgAdminGrant, backends.access.systemAdminGrant];
+    await go(page, '/admin/orgs');
+    await page.getByRole('heading', { name: '단체 수 한도 요청' }).waitFor();
+    await page.getByText(/시스템 관리자는 단체 수에 한도가 없어요/).waitFor();
     await page.getByRole('button', { name: '지스트 사진 동아리 확인 표시 붙이기' }).click();
     await page.getByRole('button', { name: '지스트 사진 동아리 확인 표시 떼기' }).waitFor();
     if (!backends.access.orgs.find((o) => o.id === 'org-photo').verified)
-      problems.push('[access] 확인 표시가 서버에 반영되지 않았어요');
+      problems.push('[orgs] 확인 표시가 서버에 반영되지 않았어요');
+    {
+      const approve = page.getByRole('button', { name: '나목련 한도 요청 승인' });
+      const reject = page.getByRole('button', { name: '나목련 한도 요청 반려' });
+      if (!(await reject.isDisabled())) problems.push('[orgs] 말 없이 반려할 수 있어요');
+      await page.getByLabel('나목련 줄 한도').fill('25');
+      await page.getByText('줄 한도는 10개보다 크고 20개 이하여야 해요.').waitFor();
+      if (!(await approve.isDisabled()))
+        problems.push('[orgs] 요청한 수보다 많이 승인할 수 있어요');
+      await page.getByLabel('나목련 줄 한도').fill('15');
+      await page.getByLabel('나목련 남길 말').fill('우선 15개까지 늘려 드려요.');
+      await shot(page, `admin-${label}-08c-orgs-system`);
+      await approve.click();
+      await page.getByText('기다리는 요청이 없어요.').waitFor();
+      await page.getByText('15개로 늘렸어요').first().waitFor();
+      const done = backends.access.quotaInbox.find((x) => x.id === 'qr1');
+      if (done.status !== 'APPROVED' || done.granted !== 15)
+        problems.push(`[orgs] 한도 승인이 서버에 반영되지 않았어요: ${JSON.stringify(done)}`);
+      if (JSON.stringify(backends.access.audit).includes('우선 15개'))
+        problems.push('[orgs] 처리 메모가 감사 로그에 남았어요');
+      await shot(page, `admin-${label}-08d-orgs-approved`);
+    }
+    // 권한과 감사 로그: 시스템 관리자. 전체 기록, 체인 확인
+    await go(page, '/admin/access');
     await page.getByRole('button', { name: '체인 확인' }).click();
     await page.getByText('이상 없음').waitFor();
     await page.getByRole('button', { name: '이전 50줄 더 보기' }).click();

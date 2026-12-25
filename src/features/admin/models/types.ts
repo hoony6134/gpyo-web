@@ -67,6 +67,41 @@ export type AuditEntry = {
 /** `next` 는 다음 쪽을 읽을 때 넘길 값. 더 없으면 null */
 export type AuditPage = { items: AuditEntry[]; next: string | null };
 
+// ── 단체 수 한도 ──
+
+export type QuotaRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+/** 단체 수 한도를 늘려 달라는 요청 */
+export type QuotaRequest = {
+  id: string;
+  reason: string;
+  requested: number;
+  status: QuotaRequestStatus;
+  /** 승인하면서 정한 한도 */
+  granted: number | null;
+  /** 처리한 사람이 남긴 말 */
+  note: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
+/** GET /org-quota-requests/mine */
+export type MyQuota = {
+  quota: number;
+  used: number;
+  /** 시스템 관리자는 한도가 없다 */
+  unlimited: boolean;
+  /** 요청할 수 있는 가장 큰 한도 */
+  max: number;
+  /** 가장 최근에 낸 요청 */
+  request: QuotaRequest | null;
+};
+
+/** GET /org-quota-requests 의 한 항목 (시스템 관리자) */
+export type QuotaReviewItem = QuotaRequest & {
+  user: { id: string; name: string; studentId: string | null; quota: number; used: number };
+};
+
 /** GET /audit/verify: 체인을 처음부터 다시 계산한 결과 */
 export type AuditCheck = {
   ok: boolean;

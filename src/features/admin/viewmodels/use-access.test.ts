@@ -9,6 +9,8 @@ import {
   auditActionLabel,
   auditDetailText,
   orgNameError,
+  quotaReached,
+  quotaRequestError,
   scopeChoices,
 } from './use-access';
 
@@ -75,8 +77,8 @@ describe('안내 문구', () => {
     expect(accessErrorMessage(new HttpError(403, 'GRANT_EXCEEDS_OWN', 'x'))).toBe(
       '내가 가진 것보다 큰 권한은 줄 수 없어요.',
     );
-    expect(accessErrorMessage(new HttpError(403, 'ORG_LIMIT', '5개까지예요.'))).toBe(
-      '5개까지예요.',
+    expect(accessErrorMessage(new HttpError(403, 'ORG_LIMIT', '10개까지예요.'))).toMatch(
+      /한도를 늘려 달라고 요청/,
     );
     expect(accessErrorMessage(new HttpError(409, 'ORG_EXISTS', '이미 있어요.'))).toBe(
       '이미 있어요.',
@@ -88,6 +90,19 @@ describe('안내 문구', () => {
     expect(orgNameError('동아리')).toBeNull();
     expect(orgNameError('가'.repeat(40))).toBeNull();
     expect(orgNameError('가'.repeat(41))).toMatch(/40자까지/);
+  });
+
+  it('한도 요청은 지금 한도보다 크고 최대 이하인 수와 사유가 있어야 한다', () => {
+    const q = { quota: 10, max: 100 };
+    expect(quotaRequestError({ reason: '행사', requested: '10' }, q)).toMatch(/10개보다 큰 수/);
+    expect(quotaRequestError({ reason: '행사', requested: '열' }, q)).toMatch(/큰 수/);
+    expect(quotaRequestError({ reason: '행사', requested: '101' }, q)).toMatch(/100개까지/);
+    expect(quotaRequestError({ reason: '  ', requested: '20' }, q)).toMatch(/왜 더 필요한지/);
+    expect(quotaRequestError({ reason: '행사', requested: '20' }, q)).toBeNull();
+    expect(quotaReached({ quota: 10, used: 10, unlimited: false })).toBe(true);
+    expect(quotaReached({ quota: 10, used: 9, unlimited: false })).toBe(false);
+    expect(quotaReached({ quota: 10, used: 30, unlimited: true })).toBe(false);
+    expect(quotaReached(undefined)).toBe(false);
   });
 
   it('감사 로그의 행위와 내용', () => {

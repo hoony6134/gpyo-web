@@ -12,7 +12,10 @@ import {
   type Group,
   type GroupVersion,
   type MembersPage,
+  type MyQuota,
   type Org,
+  type QuotaRequest,
+  type QuotaReviewItem,
   type RosterRow,
   type UserRef,
   type VersionResult,
@@ -30,6 +33,18 @@ export const adminApi = (api: ApiClient) => ({
   /** 시스템 관리자만: "확인된 단체" 표시를 붙이거나 뗀다. */
   verifyOrg: (org: string) => api.post<Org>(`/orgs/${enc(org)}/verify`),
   unverifyOrg: (org: string) => api.delete<Org>(`/orgs/${enc(org)}/verify`),
+
+  renameOrg: (id: string, name: string) => api.patch<Org>(`/orgs/${enc(id)}`, { name }),
+  /** 내가 만들 수 있는 단체 수와 가장 최근에 낸 한도 요청 */
+  myQuota: () => api.get<MyQuota>('/org-quota-requests/mine'),
+  requestQuota: (input: { reason: string; requested: number }) =>
+    api.post<QuotaRequest>('/org-quota-requests', input),
+  /** 시스템 관리자만: 대기 중인 요청 전부와 최근에 처리한 것 */
+  quotaRequests: () => api.get<QuotaReviewItem[]>('/org-quota-requests'),
+  approveQuota: (id: string, input: { granted?: number; note?: string }) =>
+    api.post<QuotaRequest>(`/org-quota-requests/${enc(id)}/approve`, input),
+  rejectQuota: (id: string, note: string) =>
+    api.post<QuotaRequest>(`/org-quota-requests/${enc(id)}/reject`, { note }),
 
   grants: (scope: GrantScope) =>
     api.get<GrantItem[]>(

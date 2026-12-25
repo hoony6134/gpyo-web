@@ -1,5 +1,7 @@
 import { type FormEvent, useState } from 'react';
 
+import { Link } from '@tanstack/react-router';
+
 import {
   AdminHeader,
   Button,
@@ -9,7 +11,7 @@ import {
   SectionTitle,
   Spinner,
   TextField,
-  VerifiedBadge,
+  buttonClass,
 } from '@/common/components';
 import { formatNumber, formatShort } from '@/common/utils';
 import {
@@ -33,7 +35,6 @@ import {
   useGrants,
   useOrgs,
   useRevokeGrant,
-  useVerifyOrg,
 } from '@/features/admin/viewmodels';
 import { roleName } from '@/features/auth';
 import { useElections } from '@/features/election';
@@ -48,7 +49,7 @@ const resourceLabels: Record<string, string> = {
   GROUP: '명단',
 };
 
-/** 권한 부여·회수, 단체 확인 표시, 감사 로그. 할 수 없는 일은 보여 주지 않는다. */
+/** 권한을 주고 회수하는 일과 감사 로그. 할 수 없는 일은 보여 주지 않는다. 단체 일은 단체 화면에 있다. */
 export function AccessPage({ userId, grants }: AccessPage.Props) {
   if (!userId || !grants)
     return (
@@ -130,7 +131,14 @@ function AccessBody({ userId, access }: { userId: string; access: Access }) {
         )}
       </Card>
 
-      {access.systemAdmin && <OrgSection />}
+      <Card tone="admin" as="section" className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-ink-2 min-w-0 flex-1 basis-[220px] text-sm leading-5">
+          단체 이름을 바꾸거나 새 단체를 만드는 일은 단체 화면에서 해요.
+        </span>
+        <Link to="/admin/orgs" className={buttonClass({ size: 'sm', variant: 'secondary' })}>
+          단체 화면으로 가기
+        </Link>
+      </Card>
 
       <AuditSection
         systemAudit={access.systemAudit}
@@ -292,52 +300,6 @@ function GiveForm({
         </Notice>
       )}
     </form>
-  );
-}
-
-/** 시스템 관리자만: 모든 단체와 "확인된 단체" 표시 */
-function OrgSection() {
-  const orgs = useOrgs();
-  const verify = useVerifyOrg();
-  return (
-    <Card tone="admin" as="section" className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SectionTitle>단체</SectionTitle>
-        {orgs.data && (
-          <span className="text-ink-2 text-sm">{formatNumber(orgs.data.length)}개</span>
-        )}
-      </div>
-      <span className="text-ink-2 text-sm leading-5">
-        학생회처럼 실제로 확인한 단체에만 표시를 붙여 주세요. 표시는 투표 화면의 단체 이름 옆에
-        보여요.
-      </span>
-      {orgs.isError && <Notice tone="negative">{accessErrorMessage(orgs.error)}</Notice>}
-      {verify.isError && <Notice tone="negative">{accessErrorMessage(verify.error)}</Notice>}
-      <AdminTable head={['단체', '주소 이름', '상태', '']} minWidth={520}>
-        {orgs.data?.map((o) => (
-          <tr key={o.id}>
-            <Td header>
-              {o.name}
-              {o.verified && <VerifiedBadge className="ml-1" />}
-            </Td>
-            <Td className="text-ink-2">{o.slug}</Td>
-            <Td>{o.verified ? <Pill tone="accent">확인됨</Pill> : <Pill>확인 전</Pill>}</Td>
-            <Td className="text-right">
-              <Button
-                size="sm"
-                variant={o.verified ? 'secondary' : 'primary'}
-                className="h-9 px-3.5 text-sm"
-                disabled={verify.isPending}
-                aria-label={`${o.name} ${o.verified ? '확인 표시 떼기' : '확인 표시 붙이기'}`}
-                onClick={() => verify.mutate({ id: o.id, verified: !o.verified })}
-              >
-                {o.verified ? '표시 떼기' : '확인 표시'}
-              </Button>
-            </Td>
-          </tr>
-        ))}
-      </AdminTable>
-    </Card>
   );
 }
 

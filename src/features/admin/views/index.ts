@@ -6,6 +6,7 @@ export { DashboardPage } from './pages/dashboard-page';
 export { ElectionFormPage } from './pages/election-form-page';
 export { ElectionsPage } from './pages/elections-page';
 export { MonitorPage } from './pages/monitor-page';
+export { OrgsPage } from './pages/orgs-page';
 export { ApprovalsPage } from './pages/placeholder-pages';
 export { RosterPage } from './pages/roster-page';
 export { TallyPage } from './pages/tally-page';
