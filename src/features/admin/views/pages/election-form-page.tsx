@@ -23,7 +23,8 @@ import {
   optionsOf,
   toCreateInput,
   useCreateElection,
-  useKnownGroups,
+  useManagedOrgs,
+  useVersionChoices,
   validateElectionForm,
 } from '@/features/admin/viewmodels';
 
@@ -38,27 +39,32 @@ const approvals = [
   '투표자 명단 추출',
 ];
 
-export function ElectionFormPage({ orgs }: ElectionFormPage.Props) {
+export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
   const navigate = useNavigate();
+  const orgs = useManagedOrgs(orgIds);
   const [form, setForm] = useState<ElectionForm>(() => defaultElectionForm());
-  const [org, setOrg] = useState(orgs[0]?.id ?? '');
+  const [pickedOrg, setPickedOrg] = useState('');
+  const org = orgs.find((o) => o.id === pickedOrg)?.id ?? orgs[0]?.id;
   const [errors, setErrors] = useState<string[]>([]);
-  const { groups } = useKnownGroups();
+  const versions = useVersionChoices(org);
   const create = useCreateElection();
 
   const set = <K extends keyof ElectionForm>(key: K, value: ElectionForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  const versions = groups.flatMap((g) => g.versions.map((v) => ({ ...v, group: g.name })));
-  const picked = versions.find((v) => v.id === form.groupVersionId);
+  const picked = versions.choices.find((v) => v.id === form.groupVersionId);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found = validateElectionForm(form, picked?.memberCount);
-    if (!org.trim()) found.unshift('단체를 정해 주세요.');
+    // 분류로 거르면 선거인 수가 명단 인원보다 적을 수 있다. 그때는 서버가 확정할 때 다시 확인한다.
+    const found = validateElectionForm(
+      form,
+      form.categoryFilter.trim() ? undefined : picked?.memberCount,
+    );
+    if (!org) found.unshift('선거를 만들 수 있는 단체가 없어요.');
     setErrors(found);
-    if (found.length) return;
+    if (found.length || !org) return;
     create.mutate(
-      { org: org.trim(), input: toCreateInput(form) },
+      { org, input: toCreateInput(form) },
       {
         onSuccess: (created) =>
           navigate({ to: '/admin/elections/$id', params: { id: created.id } }),
@@ -96,11 +102,14 @@ export function ElectionFormPage({ orgs }: ElectionFormPage.Props) {
                 />
               </Field>
             </div>
-            {orgs.length > 1 ? (
+            {orgs.length > 1 && (
               <Field label="단체">
                 <ChipSelect
-                  value={org}
-                  onChange={(e) => setOrg(e.target.value)}
+                  value={org ?? ''}
+                  onChange={(e) => {
+                    setPickedOrg(e.target.value);
+                    set('groupVersionId', '');
+                  }}
                   className="h-12 w-full"
                 >
                   {orgs.map((o) => (
@@ -110,33 +119,32 @@ export function ElectionFormPage({ orgs }: ElectionFormPage.Props) {
                   ))}
                 </ChipSelect>
               </Field>
-            ) : orgs.length === 0 ? (
-              <Field label="단체 ID">
-                <TextField value={org} onChange={(e) => setOrg(e.target.value)} />
-              </Field>
-            ) : null}
+            )}
+            {orgs.length === 0 && (
+              <Notice tone="warning">선거를 만들 수 있는 단체가 없어요.</Notice>
+            )}
             <Field label="명단 버전">
-              {versions.length > 0 ? (
-                <ChipSelect
-                  value={form.groupVersionId}
-                  onChange={(e) => set('groupVersionId', e.target.value)}
-                  className="h-12 w-full"
-                >
-                  <option value="">골라 주세요</option>
-                  {versions.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.group} v{v.version} ({formatNumber(v.memberCount)}명)
-                    </option>
-                  ))}
-                </ChipSelect>
-              ) : (
-                <TextField
-                  value={form.groupVersionId}
-                  onChange={(e) => set('groupVersionId', e.target.value)}
-                  placeholder="명단 화면에서 올린 버전의 ID"
-                />
-              )}
+              <ChipSelect
+                value={form.groupVersionId}
+                onChange={(e) => set('groupVersionId', e.target.value)}
+                className="h-12 w-full"
+                disabled={versions.choices.length === 0}
+              >
+                <option value="">
+                  {versions.choices.length > 0
+                    ? '골라 주세요'
+                    : org && versions.isPending
+                      ? '불러오는 중이에요'
+                      : '명단 화면에서 먼저 명단을 올려 주세요'}
+                </option>
+                {versions.choices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.groupName} v{v.version} ({formatNumber(v.memberCount)}명)
+                  </option>
+                ))}
+              </ChipSelect>
             </Field>
+            {versions.error && <Notice tone="negative">{errorMessage(versions.error)}</Notice>}
             <Field label="분류 (선택)">
               <TextField
                 value={form.categoryFilter}
@@ -215,11 +223,14 @@ export function ElectionFormPage({ orgs }: ElectionFormPage.Props) {
               <Pill>준비 중</Pill>
               <Switch label="연장 허용" checked={false} onChange={() => undefined} disabled />
             </SettingRow>
-            <SettingRow title="전원 투표 시 조기 종료">
+            <SettingRow
+              title="조기 종료 허용"
+              description="투표 중에 관리자가 직접 끝낼 수 있어요."
+            >
               <Switch
-                label="전원 투표 시 조기 종료"
-                checked={form.earlyClose}
-                onChange={(v) => set('earlyClose', v)}
+                label="조기 종료 허용"
+                checked={form.allowEarlyClose}
+                onChange={(v) => set('allowEarlyClose', v)}
               />
             </SettingRow>
             <SettingRow
@@ -354,7 +365,9 @@ export function ElectionFormPage({ orgs }: ElectionFormPage.Props) {
             <InfoRow label="선거">{form.title || '—'}</InfoRow>
             <InfoRow label="시작">{form.opensAt ? formatDateTime(form.opensAt) : '—'}</InfoRow>
             <InfoRow label="종료">{form.closesAt ? formatDateTime(form.closesAt) : '—'}</InfoRow>
-            <InfoRow label="명단">{picked ? `${picked.group} v${picked.version}` : '—'}</InfoRow>
+            <InfoRow label="명단">
+              {picked ? `${picked.groupName} v${picked.version}` : '—'}
+            </InfoRow>
             <InfoRow label="선거인">
               {picked ? `${formatNumber(picked.memberCount)}명` : '—'}
             </InfoRow>
@@ -382,7 +395,7 @@ export function ElectionFormPage({ orgs }: ElectionFormPage.Props) {
             )}
             {create.isError && <Notice tone="negative">{errorMessage(create.error)}</Notice>}
             <span className="text-ink-2 text-[13px] leading-[18px]">
-              초안으로 저장돼요. 확정하면 설정과 명부가 잠겨요.
+              초안으로 저장돼요. 다음 화면에서 개표 위원을 지정하고 확정해요.
             </span>
             <Button type="submit" size="sm" block disabled={create.isPending}>
               {create.isPending ? '저장하는 중' : '초안 만들기'}
@@ -413,5 +426,5 @@ function Choice({ label, children }: { label: string; children: React.ReactNode 
 }
 
 export namespace ElectionFormPage {
-  export type Props = { orgs: { id: string; name: string }[] };
+  export type Props = { orgIds: string[] };
 }

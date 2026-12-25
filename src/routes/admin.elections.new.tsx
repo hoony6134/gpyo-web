@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 
 import { ElectionFormPage } from '@/features/admin';
-import { orgsOf, useMe } from '@/features/auth';
+import { orgIdsOf, useMe } from '@/features/auth';
 
 export const Route = createFileRoute('/admin/elections/new')({
   component: NewElectionRoute,
@@ -10,5 +10,5 @@ export const Route = createFileRoute('/admin/elections/new')({
 function NewElectionRoute() {
   const me = useMe();
   if (me.isPending) return null;
-  return <ElectionFormPage orgs={orgsOf(me.data?.grants)} />;
+  return <ElectionFormPage orgIds={orgIdsOf(me.data?.grants)} />;
 }
