@@ -12,6 +12,7 @@ export {
   type VersionResult,
 } from '@/features/admin/models';
 export * from './election-form';
+export * from './election-home';
 export * from './keygen-view';
 export * from './house-import';
 export * from './roster-admin';

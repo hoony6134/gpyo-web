@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 
-import { LoginPage, logout, safeReturnTo, useMe, useSession } from '@/features/auth';
+import { LoginPage, canManageAny, logout, safeReturnTo, useMe, useSession } from '@/features/auth';
 import { HomePage } from '@/features/election';
 
 export const Route = createFileRoute('/')({
@@ -26,10 +26,6 @@ function IndexRoute() {
   if (!session) return <LoginPage next={next} />;
   if (target !== '/') return null;
   return (
-    <HomePage
-      userName={session.user.name}
-      canManage={(me.data?.grants.length ?? 0) > 0}
-      onLogout={logout}
-    />
+    <HomePage userName={session.user.name} canManage={canManageAny(me.data)} onLogout={logout} />
   );
 }

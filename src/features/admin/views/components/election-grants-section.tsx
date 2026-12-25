@@ -36,7 +36,7 @@ const whatOf = (g: GrantItem) =>
  * 이 선거 하나에만 건 권한. 단체 전체에 건 권한은 "권한" 메뉴에서 다룬다.
  * 여기서 받은 사람은 이 선거의 관리 화면만 열 수 있다.
  */
-export function ElectionGrantsSection({ id }: { id: string }) {
+export function ElectionGrantsSection({ id, personal }: ElectionGrantsSection.Props) {
   const grants = useElectionGrants(id);
   const give = useGiveElectionGrant(id);
   const revoke = useRevokeGrant();
@@ -54,8 +54,9 @@ export function ElectionGrantsSection({ id }: { id: string }) {
       <div className="flex flex-col gap-1">
         <SectionTitle>이 선거의 권한</SectionTitle>
         <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
-          이 선거에만 통하는 역할이에요. 단체 관리자처럼 단체 전체에 걸린 권한은 여기에 나오지 않고,
-          권한과 감사 로그 메뉴에서 볼 수 있어요.
+          {personal
+            ? '이 선거에만 통하는 역할이에요. 투표를 만든 사람은 여기에 나오지 않아도 늘 관리할 수 있어요.'
+            : '이 선거에만 통하는 역할이에요. 단체 관리자처럼 단체 전체에 걸린 권한은 여기에 나오지 않고, 권한과 감사 로그 메뉴에서 볼 수 있어요.'}
         </p>
       </div>
 
@@ -167,4 +168,12 @@ export function ElectionGrantsSection({ id }: { id: string }) {
       />
     </Card>
   );
+}
+
+export namespace ElectionGrantsSection {
+  export type Props = {
+    id: string;
+    /** 단체 없이 만든 투표인지 */
+    personal?: boolean;
+  };
 }

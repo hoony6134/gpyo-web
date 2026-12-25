@@ -1,4 +1,4 @@
-import { type Grant, type Role } from '@/features/auth/models';
+import { type Grant, type Me, type Role } from '@/features/auth/models';
 
 const labels: Record<Role, string> = {
   SYSTEM_ADMIN: '시스템 관리자',
@@ -17,10 +17,15 @@ export const roleName = (role: Role): string => labels[role];
 export const isSystemAdmin = (grants: Grant[] | undefined): boolean =>
   !!grants?.some((g) => g.role === 'SYSTEM_ADMIN' && g.resourceType === 'SYSTEM');
 
-/** 메뉴 아래에 보여 줄 내 역할 */
-export function roleLabel(grants: Grant[] | undefined): string {
+/** 관리 화면에 볼 것이 있는지: 받은 권한이 있거나, 단체 없이 투표를 만든 적이 있다 */
+export const canManageAny = (me: Pick<Me, 'grants' | 'personalSpace'> | undefined): boolean =>
+  !!me && (me.grants.length > 0 || !!me.personalSpace);
+
+/** 메뉴 아래에 보여 줄 내 역할. 받은 권한이 없어도 단체 없이 만든 투표는 관리할 수 있다. */
+export function roleLabel(grants: Grant[] | undefined, personalSpace = false): string {
   const role = grants?.find((g) => g.role)?.role;
-  return role ? labels[role] : '권한 없음';
+  if (role) return labels[role];
+  return personalSpace ? '내 투표 관리' : '권한 없음';
 }
 
 /** 내가 권한을 받은 단체의 id. 이름은 권한 부여에 들어 있지 않다(GET /orgs 로 찾는다). */

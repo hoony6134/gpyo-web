@@ -67,9 +67,15 @@ export function useAdminStatuses(ids: string[]) {
 export function useCreateElection() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ org, input }: { org: string; input: CreateElectionInput }) =>
-      client.createElection(org, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['elections'] }),
+    /** org 가 없으면 단체 없이 만든다 */
+    mutationFn: ({ org, input }: { org?: string; input: CreateElectionInput }) =>
+      org ? client.createElection(org, input) : client.createPersonalElection(input),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['elections'] }),
+        // 단체 없이 처음 만들면 관리할 투표가 생긴다
+        qc.invalidateQueries({ queryKey: ['me'] }),
+      ]),
   });
 }
 
