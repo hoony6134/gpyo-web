@@ -12,13 +12,19 @@
 //   - 서비스 워커가 앱 셸만 담고, 다른 출처 요청은 건드리지 않는가
 // Playwright 와 Chromium 이 깔려 있어야 한다. 스크린숏은 커밋하지 않는다.
 const { spawnSync } = require('node:child_process');
-const { createReadStream, existsSync, mkdirSync, statSync } = require('node:fs');
+const { createReadStream, existsSync, mkdirSync, readFileSync, statSync } = require('node:fs');
 const http = require('node:http');
 const { extname, join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const { chromium } = require('playwright');
 
+const {
+  checkOpenerPolicy,
+  houseBackend,
+  houseScenario,
+  houseServers,
+} = require('./render-check-house.cjs');
 const { rosterBackend, rosterScenario } = require('./render-check-roster.cjs');
 
 const root = resolve(__dirname, '..');
@@ -53,12 +59,21 @@ const mime = {
 
 function serve() {
   const dist = join(root, 'dist');
+  // 배포에서 모든 응답에 붙는 헤더(vercel.json)를 여기서도 붙인다. 새 창과의 연결을 정하는 헤더가 들어 있다.
+  const deployed = Object.fromEntries(
+    JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'))
+      .headers.filter((h) => h.source === '/(.*)')
+      .flatMap((h) => h.headers.map(({ key, value }) => [key, value])),
+  );
   const server = http.createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, WEB).pathname);
     let file = join(dist, path);
     if (!file.startsWith(dist) || !existsSync(file) || statSync(file).isDirectory())
       file = join(dist, 'index.html'); // SPA
-    res.writeHead(200, { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream' });
+    res.writeHead(200, {
+      ...deployed,
+      'Content-Type': mime[extname(file)] ?? 'application/octet-stream',
+    });
     createReadStream(file).pipe(res);
   });
   return new Promise((ok) => server.listen(PORT, () => ok(server)));
@@ -863,6 +878,7 @@ async function fakeBackends() {
   };
 
   const roster = rosterBackend({ group, iso, record });
+  const house = houseBackend({ group, versions, now: NOW });
 
   function api(method, path, headers, body, query) {
     const auth = headers.authorization === `Bearer ${SESSION.token}`;
@@ -1088,6 +1104,7 @@ async function fakeBackends() {
     if (path === '/elections' && method === 'GET')
       return [200, access.noElections ? [] : [...elections.values()].map(summary)];
     if ((r = roster.api(method, path, body, query))) return r;
+    if ((r = house.api(method, path, body, query))) return r;
     if (path === '/orgs/org1/elections' && method === 'POST') {
       created.push(body);
       return [201, { id: 'e-i16', status: 'DRAFT' }];
@@ -1425,6 +1442,7 @@ async function fakeBackends() {
     closed,
     g,
     roster,
+    house,
     sc40,
     cl7,
     vault,
@@ -1440,6 +1458,8 @@ async function fakeBackends() {
 }
 
 (async () => {
+  // 하우스 사이트와 그 API 는 앱과 다른 출처의 서버로 띄운다 (포트는 앱의 포트 바로 뒤 네 개)
+  const house = await houseServers({ port: PORT + 1, web: WEB });
   if (!noBuild) {
     const build = spawnSync('bun', ['run', 'build'], {
       cwd: root,
@@ -1453,6 +1473,7 @@ async function fakeBackends() {
         VITE_IDP_CLIENT_ID: 'gpyo-web',
         VITE_IDP_REDIRECT_URI: `${WEB}/login/callback`,
         VITE_AUTH_MODE: '',
+        ...house.env,
       },
     });
     if (build.status !== 0) process.exit(build.status ?? 1);
@@ -2611,6 +2632,17 @@ async function fakeBackends() {
     await context.close();
   }
 
+  // ── 명단: 하우스 사이트에서 가져오기 (390, 1280) ──
+  await checkOpenerPolicy({ web: WEB, problems });
+  for (const [label, width, height] of [
+    ['390', 390, 844],
+    ['1280', 1280, 1040],
+  ]) {
+    const { context, page } = await open({ width, height });
+    await houseScenario({ context, page, go, shot, problems, backends, house, label, web: WEB });
+    await context.close();
+  }
+
   // ── 요청 점검 ──
   const boxCalls = backends.log.filter((c) => c.to === 'box');
   const leaking = boxCalls.filter(
@@ -2679,6 +2711,7 @@ async function fakeBackends() {
 
   await browser.close();
   server.close();
+  house.close();
   console.log(`screenshots (${shots.length}): ${out}`);
   if (problems.length) {
     console.error(
