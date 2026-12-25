@@ -12,14 +12,11 @@ async function generateApiSchema() {
   const swaggerPassword = Bun.env.SWAGGER_PASSWORD;
   const swaggerUrl = Bun.env.SWAGGER_URL;
 
-  if (!swaggerUser || !swaggerPassword) {
-    console.error('SWAGGER_USER and SWAGGER_PASSWORD must be set in .env file');
-    process.exit(1);
-  }
-
+  // 백엔드가 아직 OpenAPI 문서를 내지 않는다. 주소가 없으면 건너뛰고,
+  // 손으로 쓴 타입(src/features/*/models)을 그대로 쓴다. 빌드는 네트워크 없이도 된다.
   if (!swaggerUrl) {
-    console.error('SWAGGER_URL must be set in .env file (.json or .yaml URL)');
-    process.exit(1);
+    console.log('SWAGGER_URL is not set. Skipping API schema generation.');
+    return;
   }
 
   const outputPath = join(process.cwd(), 'src/@types/api-schema.ts');
@@ -27,9 +24,12 @@ async function generateApiSchema() {
   try {
     console.log('Downloading Swagger JSON...');
     const response = await fetch(swaggerUrl, {
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${swaggerUser}:${swaggerPassword}`).toString('base64')}`,
-      },
+      headers:
+        swaggerUser && swaggerPassword
+          ? {
+              Authorization: `Basic ${Buffer.from(`${swaggerUser}:${swaggerPassword}`).toString('base64')}`,
+            }
+          : {},
     });
 
     if (!response.ok) {
