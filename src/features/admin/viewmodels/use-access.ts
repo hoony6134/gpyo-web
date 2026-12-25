@@ -390,6 +390,7 @@ export function useAuditCheck() {
 
 const actionLabels: Record<string, string> = {
   'org.create': '단체를 만들었어요',
+  'personal.create': '단체 없이 투표를 만들 자리를 마련했어요',
   'org.verify': '확인된 단체로 표시했어요',
   'org.unverify': '확인 표시를 뗐어요',
   'org.rename': '단체 이름을 바꿨어요',

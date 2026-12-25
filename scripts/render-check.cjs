@@ -26,6 +26,7 @@ const {
   houseScenario,
   houseServers,
 } = require('./render-check-house.cjs');
+const { personalApi, personalScenario } = require('./render-check-personal.cjs');
 const { rosterBackend, rosterScenario } = require('./render-check-roster.cjs');
 const { visibilityGate, visibilityScenario } = require('./render-check-visibility.cjs');
 
@@ -253,6 +254,25 @@ async function fakeBackends() {
     electorate: 42,
     votedBase: 17,
     unlisted: true,
+  });
+  // 단체 없이 만든 투표: 초안과 투표 중인 것. 선거 목록의 다른 장면을 건드리지 않게 목록에는 넣지 않는다.
+  const personal = {
+    personal: true,
+    unlisted: true,
+    electorateMode: 'OPEN',
+    electorate: 1320,
+    electorateNote: '2026년 1학기 재학생 수',
+    turnoutVisibility: 'PUBLIC',
+  };
+  await make('e-mine-draft', '축제 이름 정하기', 'DRAFT', iso(20), iso(32), ['한마당', '어울림'], {
+    ...personal,
+    trusteeUsers: [],
+  });
+  await make('e-mine', '축제 마스코트 정하기', 'OPEN', iso(-3), iso(9), ['두루미', '수달'], {
+    ...personal,
+    ballotType: 'OPEN',
+    votedBase: 87,
+    openCounts: [50, 37],
   });
   // 로그인한 사용자에게만 공개한 선거
   await make('e-members', '학과 학생회 임원 선거', 'OPEN', iso(-3), iso(9), ['한솔', '기권'], {
@@ -608,10 +628,13 @@ async function fakeBackends() {
         }
       : { electorateMode: 'ROSTER' };
   // 선거를 연 단체. 대부분 확인된 단체이고, 하나는 확인 전이다.
+  // 단체 없이 만든 투표에는 만든 사람의 이름이 온다.
   const orgOf = (e) =>
-    e.id === 'e-wing'
-      ? { name: 'WING', verified: false }
-      : { name: '하우스연합회', verified: true };
+    e.personal
+      ? { name: SESSION.user.name, verified: false, personal: true }
+      : e.id === 'e-wing'
+        ? { name: 'WING', verified: false, personal: false }
+        : { name: '하우스연합회', verified: true, personal: false };
   const summary = (e) => ({
     id: e.id,
     title: e.title,
@@ -1264,6 +1287,8 @@ async function fakeBackends() {
     mine: [orgAdminGrant],
     // true 면 선거 목록이 빈다 (첫 화면의 빈 상태)
     noElections: false,
+    // 단체 없이 투표를 만든 적이 있는지 (GET /me 의 personalSpace)
+    personalSpace: false,
     orgs: [
       { id: 'org1', slug: 'house', name: '하우스연합회', verified: true },
       { id: 'org-photo', slug: 'org-3f9a1c20be', name: '지스트 사진 동아리', verified: false },
@@ -1364,6 +1389,7 @@ async function fakeBackends() {
     Object.assign(access, JSON.parse(initialAccess));
     access.mine = [orgAdminGrant];
     access.noElections = false;
+    access.personalSpace = false;
     access.electionPerms = null;
     access.chainOk = true;
     access.audit.length = auditLength;
@@ -2164,7 +2190,11 @@ async function fakeBackends() {
       return [200, turnout(e)];
     }
     if (!auth) return [401, { code: 'UNAUTHENTICATED', message: '로그인이 필요해요.' }];
-    if (path === '/me') return [200, { user: SESSION.user, grants: access.mine }];
+    if (path === '/me')
+      return [
+        200,
+        { user: SESSION.user, grants: access.mine, personalSpace: access.personalSpace },
+      ];
     if (path === '/orgs' && method === 'GET') return [200, access.orgs];
     if (path === '/orgs' && method === 'POST') {
       // gpyo-api 와 같은 규칙: 앞뒤 공백을 뺀 2~40자, 만든 사람이 관리자(시스템 관리자는 제외)
@@ -2383,6 +2413,7 @@ async function fakeBackends() {
       ];
     if ((r = roster.api(method, path, body, query))) return r;
     if ((r = house.api(method, path, body, query))) return r;
+    if ((r = personalApi({ method, path, body, access, created }))) return r;
     if (path === '/orgs/org1/elections' && method === 'POST') {
       created.push(body);
       return [201, { id: 'e-i16', status: 'DRAFT' }];
@@ -2510,7 +2541,8 @@ async function fakeBackends() {
           200,
           {
             id: e.id,
-            orgId: 'org1',
+            orgId: e.personal ? 'org-mine' : 'org1',
+            org: orgOf(e),
             title: e.title,
             status: e.status,
             opensAt: e.opensAt,
@@ -3813,13 +3845,16 @@ async function fakeBackends() {
       problems.push('[org] 권한이 없는데 관리 링크가 보여요');
     await shot(page, `org-${label}-03-home-empty`);
     await page.getByRole('link', { name: '투표 만들기' }).last().click();
+    // 단체가 없어도 새 선거 화면이 바로 열린다. 단체는 따로 만든다.
+    await page.getByRole('heading', { name: '투표 규칙을 정해 주세요' }).waitFor();
+    await go(page, '/orgs/new');
     await page.getByRole('heading', { name: /투표를 열 단체를/ }).waitFor();
     await shot(page, `org-${label}-04-create-org`);
     await page.getByRole('button', { name: '단체 만들기' }).click();
     await page.getByText('단체 이름을 2자 이상 적어 주세요.').waitFor();
     // 한도 10개를 다 쓴 사람: 만들 수 없고, 한도를 늘려 달라고 요청할 수 있다
     backends.access.quota.used = 10;
-    await go(page, '/create');
+    await go(page, '/orgs/new');
     await page.getByRole('heading', { name: '만들 수 있는 단체 10개를 다 썼어요' }).waitFor();
     if (!(await page.getByRole('button', { name: '단체 만들기' }).isDisabled()))
       problems.push('[org] 한도를 다 썼는데 단체 만들기를 누를 수 있어요');
@@ -3845,14 +3880,14 @@ async function fakeBackends() {
       status: 'REJECTED',
       note: '어디에 쓰는지 조금 더 알려 주세요.',
     });
-    await go(page, '/create');
+    await go(page, '/orgs/new');
     await page.getByText('운영진의 말: 어디에 쓰는지 조금 더 알려 주세요.').waitFor();
     await ask.waitFor();
     await shot(page, `org-${label}-04d-quota-rejected`);
     // 승인되면 한도가 늘고 다시 만들 수 있다
     Object.assign(backends.access.quota, { quota: 20 });
     Object.assign(backends.access.quota.request, { status: 'APPROVED', granted: 20, note: null });
-    await go(page, '/create');
+    await go(page, '/orgs/new');
     await page.getByText('단체는 20개까지 만들 수 있어요. 지금까지 10개를 만들었어요.').waitFor();
     await page.getByLabel('단체 이름').fill('  지스트 보드게임 동아리 ');
     await page.getByRole('button', { name: '단체 만들기' }).click();
@@ -4770,6 +4805,14 @@ async function fakeBackends() {
       height,
       web: WEB,
     });
+  }
+
+  // ── 단체 없이 만드는 투표 (390, 1280) ──
+  for (const [label, width, height] of [
+    ['390', 390, 844],
+    ['1280', 1280, 1040],
+  ]) {
+    await personalScenario({ open, go, shot, problems, backends, label, width, height });
   }
 
   // ── 명단: 하우스 사이트에서 가져오기 (390, 1280) ──

@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react';
 
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 
 import {
   AdminHeader,
@@ -14,6 +14,7 @@ import {
   Switch,
   TextArea,
   TextField,
+  buttonClass,
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatNumber } from '@/common/utils';
@@ -27,6 +28,8 @@ import {
   candidatesOf,
   electorateTotalOf,
   defaultElectionForm,
+  electionHomeError,
+  electionHomeOf,
   MAX_TRUSTEES,
   MIN_KEY_THRESHOLD,
   formFromStatus,
@@ -64,10 +67,19 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
   const navigate = useNavigate();
   const orgs = useManagedOrgs(orgIds);
   const [form, setForm] = useState<ElectionForm>(() =>
-    edit ? formFromStatus(edit.status) : defaultElectionForm(),
+    edit
+      ? formFromStatus(edit.status)
+      : {
+          ...defaultElectionForm(),
+          // 단체가 없으면 명부를 쓸 수 없으므로, 만들 수 있는 방식을 먼저 골라 둔다
+          electorateMode: orgIds.length > 0 ? 'ROSTER' : 'OPEN',
+        },
   );
   const [pickedOrg, setPickedOrg] = useState('');
-  const org = edit ? edit.status.orgId : (orgs.find((o) => o.id === pickedOrg)?.id ?? orgs[0]?.id);
+  const home = electionHomeOf(orgs, pickedOrg, form.electorateMode);
+  // 고칠 때는 만들 때 정한 곳을 그대로 쓴다. 단체 없이 만든 투표에는 명단이 없다.
+  const personal = edit ? !!edit.status.org?.personal : home.personal;
+  const org = edit ? (personal ? undefined : edit.status.orgId) : home.org;
   const [errors, setErrors] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const versions = useVersionChoices(org);
@@ -97,10 +109,11 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
     e.preventDefault();
     // 분류로 거르면 선거인 수가 명단 인원보다 적을 수 있다. 그때는 서버가 확정할 때 다시 확인한다.
     const found = validateElectionForm(form, electors);
-    if (!org) found.unshift('선거를 만들 수 있는 단체가 없어요.');
+    const homeless = edit ? null : electionHomeError(home);
+    if (homeless) found.unshift(homeless);
     setErrors(found);
     setSubmitted(true);
-    if (found.length || !org) return;
+    if (found.length) return;
     if (edit) {
       update.mutate(toCreateInput(form, edit.status.keyMode?.mode ?? 'ALL'), {
         onSuccess: () => navigate({ to: '/admin/elections/$id', params: { id: edit.id } }),
@@ -149,27 +162,6 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                 />
               </Field>
             </div>
-            {!edit && orgs.length > 1 && (
-              <Field label="단체">
-                <ChipSelect
-                  value={org ?? ''}
-                  onChange={(e) => {
-                    setPickedOrg(e.target.value);
-                    set('groupVersionId', '');
-                  }}
-                  className="h-12 w-full"
-                >
-                  {orgs.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </ChipSelect>
-              </Field>
-            )}
-            {!edit && orgs.length === 0 && (
-              <Notice tone="warning">선거를 만들 수 있는 단체가 없어요.</Notice>
-            )}
             <ElectorateFields
               form={form}
               set={set}
@@ -177,7 +169,48 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
               versionsPending={!!org && versions.isPending}
               versionsError={versions.error}
               editing={!!edit}
-            />
+              personal={personal}
+              locked={!!edit && personal}
+            >
+              {!edit && home.options.length > 0 && (
+                <Field label="단체">
+                  <ChipSelect
+                    value={home.value}
+                    onChange={(e) => {
+                      setPickedOrg(e.target.value);
+                      set('groupVersionId', '');
+                    }}
+                    className="h-12 w-full"
+                  >
+                    {home.options.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </ChipSelect>
+                </Field>
+              )}
+              {personal && (
+                <Notice>
+                  투표 화면에는 단체 이름 대신 만든 사람의 이름이 보여요. 다른 사람의 첫 화면에는
+                  나오지 않으니, 만든 뒤에 주소를 직접 알려 주세요.
+                </Notice>
+              )}
+              {!edit && electionHomeError(home) && (
+                <Notice tone="warning">
+                  <span className="flex flex-col items-start gap-3">
+                    선거인 명부로 투표를 받으려면 단체가 필요해요. 단체 없이 만들려면 로그인한 모든
+                    사용자를 골라 주세요.
+                    <Link
+                      to="/orgs/new"
+                      className={buttonClass({ variant: 'secondary', size: 'sm' })}
+                    >
+                      단체 만들기
+                    </Link>
+                  </span>
+                </Notice>
+              )}
+            </ElectorateFields>
           </Card>
 
           <Card tone="admin" as="section" className="flex flex-col gap-5">

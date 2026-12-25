@@ -100,8 +100,11 @@ export type Milestone = { percent: number; label?: string };
 /** 투표율 응답의 마일스톤. 투표율을 아직 공개하지 않으면 reached 가 null 이고, 인원수를 감추면 remaining 이 빠진다 */
 export type TurnoutMilestone = Milestone & { reached: boolean | null; remaining?: number };
 
-/** 선거를 연 단체. `verified` 는 시스템 관리자가 확인한 단체라는 표시다. */
-export type ElectionOrg = { name: string; verified: boolean };
+/**
+ * 선거를 연 단체. `verified` 는 시스템 관리자가 확인한 단체라는 표시다.
+ * `personal` 이면 단체 없이 개인이 만든 투표이고, `name` 은 만든 사람의 이름이다.
+ */
+export type ElectionOrg = { name: string; verified: boolean; personal?: boolean };
 
 /** GET /elections 의 한 항목 */
 export type ElectionSummary = {

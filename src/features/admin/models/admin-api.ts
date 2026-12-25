@@ -107,6 +107,9 @@ export const adminApi = (api: ApiClient) => ({
 
   createElection: (org: string, input: CreateElectionInput) =>
     api.post<ElectionRef>(`/orgs/${enc(org)}/elections`, input),
+  /** 단체 없이 만든다. 로그인한 모든 사용자가 참여하는 선거만 된다. */
+  createPersonalElection: (input: CreateElectionInput) =>
+    api.post<ElectionRef>('/me/elections', input),
   updateElection: (id: string, input: Partial<CreateElectionInput>) =>
     api.patch<ElectionRef>(`/elections/${enc(id)}`, input),
   /** 공개 범위를 바꾼다. 확정한 뒤에도 되고, 결과를 공표했거나 끝난 선거는 넓히는 것만 된다. */

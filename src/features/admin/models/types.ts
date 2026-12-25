@@ -3,6 +3,7 @@ import { type Material } from '@/common/utils';
 import {
   type BallotType,
   type ClosingNotice,
+  type ElectionOrg,
   type ElectionVisibility,
   type ElectorateMode,
   type Extension,
@@ -242,7 +243,9 @@ export type TrusteeStatus = {
 /** GET /elections/:id/admin */
 export type AdminStatus = {
   id: string;
+  /** org.personal 이면 단체가 아니라서 단체의 명단이나 권한을 찾는 데 쓸 수 없다 */
   orgId: string;
+  org?: ElectionOrg;
   title: string;
   status: string;
   opensAt: string;

@@ -23,6 +23,9 @@ export function ElectorateFields({
   versionsPending,
   versionsError,
   editing,
+  personal,
+  locked,
+  children,
 }: ElectorateFields.Props) {
   const open = form.electorateMode === 'OPEN';
   const categories = versions.find((v) => v.id === form.groupVersionId)?.categories ?? [];
@@ -30,16 +33,27 @@ export function ElectorateFields({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-[15px] font-semibold">투표할 수 있는 사람</span>
-        <SegmentedControl
-          label="투표할 수 있는 사람"
-          value={form.electorateMode}
-          onChange={(v) => set('electorateMode', v)}
-          options={[
-            { value: 'ROSTER', label: '선거인 명부' },
-            { value: 'OPEN', label: '로그인한 모든 사용자' },
-          ]}
-        />
+        {locked ? (
+          <span className="text-[15px]">로그인한 모든 사용자</span>
+        ) : (
+          <SegmentedControl
+            label="투표할 수 있는 사람"
+            value={form.electorateMode}
+            onChange={(v) => set('electorateMode', v)}
+            options={[
+              { value: 'ROSTER', label: '선거인 명부' },
+              { value: 'OPEN', label: '로그인한 모든 사용자' },
+            ]}
+          />
+        )}
       </div>
+      {locked && (
+        <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+          단체 없이 만든 투표라서 선거인 명부로 바꿀 수 없어요. 명부가 필요하면 단체에서 새로 만들어
+          주세요.
+        </p>
+      )}
+      {children}
       {open ? (
         <>
           <Notice>
@@ -65,8 +79,9 @@ export function ElectorateFields({
           </Field>
           <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
             투표율과 개표 기준, 마일스톤은 이 수를 분모로 계산해요. 확정하면 바꿀 수 없고, 출처와
-            함께 누구나 볼 수 있어요. 확인된 단체의 선거는 모든 사용자의 첫 화면에 나오고, 그렇지
-            않은 단체의 선거는 주소를 받은 사람만 들어올 수 있어요.
+            함께 누구나 볼 수 있어요.
+            {!personal &&
+              ' 확인된 단체의 선거는 모든 사용자의 첫 화면에 나오고, 그렇지 않은 단체의 선거는 주소를 받은 사람만 들어올 수 있어요.'}
           </p>
         </>
       ) : (
@@ -153,5 +168,11 @@ export namespace ElectorateFields {
     versionsError: unknown;
     /** 초안을 고치는 중인지 */
     editing: boolean;
+    /** 단체 없이 만드는 투표인지 */
+    personal: boolean;
+    /** 로그인한 모든 사용자로 정해져 있어 바꿀 수 없는지 (단체 없이 만든 초안을 고칠 때) */
+    locked: boolean;
+    /** 방식을 고른 바로 다음에 보여 줄 것: 선거를 열 단체 */
+    children?: ReactNode;
   };
 }

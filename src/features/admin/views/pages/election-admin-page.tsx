@@ -25,10 +25,12 @@ export function ElectionAdminPage({ id, userId }: ElectionAdminPage.Props) {
   const info = useElectionInfo(id);
   const election = info.data;
   // 명부 없는 선거에서 명단과 대조하려면 선거를 연 단체를 알아야 한다. 진행 현황을 볼 수 있는 사람만 받는다.
+  // 단체 없이 만든 투표에는 대조할 명단이 없다.
   const orgId = useAdminStatus(
     id,
     !!election &&
       isOpenElectorate(election) &&
+      !election.org?.personal &&
       electionCan(election.me.permissions).monitor &&
       electionCan(election.me.permissions).participation,
   ).data?.orgId;
@@ -74,7 +76,7 @@ export function ElectionAdminPage({ id, userId }: ElectionAdminPage.Props) {
         <ParticipantsSection id={id} orgId={orgId} />
       )}
       {can.actions && <ElectionActionsSection id={id} />}
-      {can.grants && <ElectionGrantsSection id={id} />}
+      {can.grants && <ElectionGrantsSection id={id} personal={election.org?.personal} />}
     </>
   );
 }

@@ -12,7 +12,10 @@ function AdminRoute() {
   const session = useSession();
   const me = useMe();
   return (
-    <AdminLayout userName={session?.user.name ?? ''} roleLabel={roleLabel(me.data?.grants)}>
+    <AdminLayout
+      userName={session?.user.name ?? ''}
+      roleLabel={roleLabel(me.data?.grants, me.data?.personalSpace)}
+    >
       <Outlet />
     </AdminLayout>
   );
