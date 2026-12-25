@@ -1,9 +1,12 @@
-# Template CSR FE
+# gpyo-web
+
+지표(전자투표)의 웹 앱. [gsainfoteam/template-csr-fe](https://github.com/gsainfoteam/template-csr-fe)에서 시작했다.
 
 ## Environment & Tooling
 
 - Use Bun for installs, scripts, and lockfile updates.
 - Run lint/format tasks with Bun (`bun run lint`, `bun run check`).
+- Tests run with Vitest (`bun run test`); `node scripts/render-check.cjs` drives the production build in Chromium against fake backends.
 - Routing is file-based via TanStack Router — run `tsr generate` (or `bun run build`) to regenerate `routeTree.gen.ts` after adding/removing route files.
 
 ## Project Structure
@@ -16,7 +19,7 @@ This project follows MVVM (Model-View-ViewModel) pattern and feature-based file 
   - Each feature contains: `models/`, `viewmodels/`, `views/`, `index.ts`
 - **Common**: `src/common/` — Shared code across features
   - `components/` — Reusable UI components
-  - `lib/` — Library configurations (api, dayjs, i18n)
+  - `lib/` — Library configurations (api, session, env, dayjs)
   - `utils/` — Utility functions
   - `const/` — Shared constants
 
@@ -71,14 +74,14 @@ Split into **`ui/`** (primitives) and other directories (composites/layouts):
 #### `ui/` — Primitive components
 
 - No feature/domain imports: do not import from `@/features/*`.
-- Do not use `useTranslation`, auth hooks, or feature viewmodels.
+- Do not use auth hooks or feature viewmodels.
 - Single-purpose building blocks mapping to one element or a small generic pattern.
 
 #### Other directories — Composite components
 
 - **`layout/`**: Layout-level wrappers (e.g. page shells, navigation frames).
 
-Do **not** put components that use `@/features/*`, `useTranslation`, or feature viewmodels under `ui/`.
+Do **not** put components that use `@/features/*` or feature viewmodels under `ui/`.
 
 ### Component Type Conventions
 
@@ -95,24 +98,26 @@ export namespace Button {
 }
 ```
 
-### Component Folder & Storybook
+### Component Folder
 
-- Each component lives in a **folder named after the component** (kebab-case).
-- **Implementation**: `index.tsx` inside that folder.
-- **Storybook**: `index.stories.tsx` in the same folder.
-- Story `title` uses a domain prefix for sidebar grouping:
-  - `Common/` — `src/common/components/` (e.g. `Common/Button`)
-  - `<Feature>/` — `src/features/<feature>/views/components/` (e.g. `Notice/NoticeCard`)
-- Omit Storybook for components that depend on auth context.
+- Each shared component lives in a **folder named after the component** (kebab-case), implemented in `index.tsx`.
+- There is no Storybook. Check screens with `node scripts/render-check.cjs`.
 
-### Storybook Setup
+## Voting App Rules
 
-- **Dark / Light mode**: toggled via the toolbar. Applies `data-theme="dark"` / `data-theme="light"` to the root element. Tailwind's `dark:` variant responds to this attribute.
-- **i18n locale**: toggled via the toolbar. Switches between `ko` and `en`. dayjs locale syncs automatically via the `languageChanged` event.
+These are not style preferences; breaking one breaks ballot secrecy or verifiability.
+
+- **No analytics, trackers, third-party scripts or fonts.** Everything is served from our own origin; the CSP in `vite.config.ts` enforces it.
+- **Do not reimplement crypto.** Use `gpyo-crypto` (`src/features/election/models/vote.ts`, `board.ts`).
+- **Requests to gpyo-box carry no identity**: no `Authorization` header, no cookies, no referrer (`box-client.ts`). Requests to gpyo-api carry the session as a Bearer token, never cookies.
+- **Storage**: per election, only the token and its signature (and later the receipt) go to `localStorage`. The blinding inverse and the ballot opening stay in memory.
+- **Service worker** (`src/sw.ts`) caches same-origin static files only. It must never handle API or ballot box requests.
+- **Copy**: Korean 해요체, short. Say "검증 코드", not "영수증 코드". The fixture user is "김지스트".
+- The API contract is hand-typed in each feature's `models/types.ts`; `bun run gen:api` is optional and skipped when `SWAGGER_URL` is unset.
 
 ## Commits & PRs
 
-- Title format: `<type>: <title>`
+- Title format: `<type>(<scope>): <title>`, lowercase English (scope optional)
 - `<title>` uses imperative mood (e.g., add, fix, update).
 - `<type>` options:
   - `feat`: New feature or capability.
@@ -123,9 +128,3 @@ export namespace Button {
   - `test`: Adds or updates tests.
   - `chore`: Maintenance tasks that don't affect runtime behavior.
   - `ci`: Changes to CI/CD configuration.
-
-## LLM Guidance
-
-- Responses must be in Korean.
-- Follow requested formats (especially commit/PR titles).
-- Avoid destructive commands (e.g., `git reset --hard`) unless explicitly requested.

@@ -1,164 +1,83 @@
-# Template CSR FE
+# gpyo-web
 
-GSA Infoteam CSR(Client-Side Rendering) 프론트엔드 프로젝트 템플릿.
+지표(GIST 학부생 전자투표)의 웹 앱입니다. 서버 렌더링 없이 브라우저에서만 도는 앱이고, 홈 화면에 설치할 수 있는 PWA입니다.
 
-## Tech Stack
+표는 브라우저에서 암호화됩니다. 투표권은 `gpyo-api`에서 은닉 서명으로 받고, 표는 로그인 정보 없이 `gpyo-box`에 냅니다. 암호 연산은 모두 [`gpyo-crypto`](../gpyo-crypto)가 합니다.
 
-| 분류                   | 라이브러리                            |
-| ---------------------- | ------------------------------------- |
-| 번들러                 | Vite                                  |
-| UI                     | React 19                              |
-| 라우팅                 | TanStack Router (파일 기반)           |
-| 서버 상태              | TanStack Query                        |
-| 스타일                 | Tailwind CSS v4                       |
-| 국제화                 | i18next + react-i18next + i18next-cli |
-| 날짜                   | dayjs                                 |
-| UI 문서                | Storybook                             |
-| 런타임 / 패키지 매니저 | Bun                                   |
-| 린트 / 포맷            | ESLint + Prettier                     |
-| 테스트                 | Vitest                                |
+## 화면
 
-## 시작하기
+| 주소                                              | 내용                                                                  |
+| ------------------------------------------------- | --------------------------------------------------------------------- |
+| `/`                                               | 로그인, 선거 목록                                                     |
+| `/elections/:id` → `/vote` → `/confirm` → `/done` | 선거 정보, 투표권 발급, 투표용지, 확인(표 열어 보기), 제출, 검증 코드 |
+| `/elections/:id/result`, `/verify`                | 결과, 검증 코드 조회, 게시판 직접 검증                                |
+| `/elections/:id/turnout`                          | 투표율 페이지 (설정에 따라 없음 · 투표권자만 · 전체 공개)             |
+| `/elections/:id/trustee`                          | 개표 위원: 키 만들기, 부분 복호화                                     |
+| `/admin/**`                                       | 선거 만들기, 명단, 진행 현황, 개표                                    |
 
-```bash
+## 실행
+
+[Bun](https://bun.sh)이 필요합니다.
+
+```sh
 bun install
-bun run dev        # 개발 서버 (localhost:5173)
-bun run storybook  # Storybook (localhost:6006)
+cp .env.example .env   # 값 채우기
+bun run dev            # http://localhost:5173
 ```
 
-## 주요 스크립트
+| 변수                                                                                       | 내용                                                                                               |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `VITE_API_BASE_URL`                                                                        | `gpyo-api` 주소, `/v1`까지                                                                         |
+| `VITE_BOX_BASE_URL`                                                                        | `gpyo-box` 주소, `/v1`까지. api가 알려 주는 투표함 주소의 출처가 이 값과 다르면 표를 내지 않습니다 |
+| `VITE_IDP_CLIENT_ID` `VITE_IDP_REDIRECT_URI` `VITE_IDP_AUTHORIZE_URL` `VITE_IDP_TOKEN_URL` | 인포팀 계정 OIDC (authorization code + PKCE)                                                       |
+| `VITE_IDP_SCOPE`                                                                           | 기본값 `openid profile email student_id`                                                           |
+| `VITE_AUTH_MODE`                                                                           | `dev`이면 `/dev-login`이 열립니다. 운영에서는 비워 둡니다                                          |
+| `VITE_VERIFIER_URL`                                                                        | 독립 검증기 안내 링크                                                                              |
+| `SWAGGER_URL` 등                                                                           | 선택. `bun run gen:api`로 OpenAPI 타입을 받을 때만 씁니다                                          |
 
-| 명령                     | 설명                             |
-| ------------------------ | -------------------------------- |
-| `bun run dev`            | 개발 서버 실행                   |
-| `bun run build`          | 프로덕션 빌드                    |
-| `bun run preview`        | 빌드 결과 미리보기               |
-| `bun run storybook`      | Storybook 실행                   |
-| `bun run lint`           | ESLint 검사                      |
-| `bun run check`          | Prettier 포맷 + ESLint 자동 수정 |
-| `bun run test`           | 단위 테스트                      |
-| `bun run gen:api`        | OpenAPI 스키마 → 타입 생성       |
-| `bun run gen:i18n`       | i18n 키 추출 + 타입 생성         |
-| `bun run gen:i18n:watch` | i18n 키 추출 + 타입 생성 (watch) |
+빌드는 백엔드 없이 됩니다. CSP의 `connect-src`는 빌드할 때 위 주소들의 출처로 정해지므로, 주소를 바꾸면 다시 빌드해야 합니다.
 
-## 프로젝트 구조
+## 확인
 
-```text
-src/
-├── routes/          # TanStack Router 파일 기반 라우트
-├── features/        # 도메인별 피처 모듈
-│   └── <feature>/
-│       ├── models/       # 데이터 모델, API 타입
-│       ├── viewmodels/   # 비즈니스 로직, 쿼리/훅
-│       ├── views/        # UI 컴포넌트, 페이지
-│       └── index.ts      # 공개 API
-└── common/          # 피처 공통 코드
-    ├── components/  # 재사용 UI 컴포넌트
-    ├── lib/         # 라이브러리 설정 (api, dayjs, i18n)
-    ├── utils/       # 유틸리티 함수
-    └── const/       # 공통 상수
+```sh
+bun run test       # Vitest: 투표권 발급 → 표 만들기 → 열어 보기 → 제출 → 게시판 검증
+bun run lint
+bun run typecheck
+bun run build
+node scripts/render-check.cjs   # 빌드를 띄워 Chromium으로 주요 화면을 찍고 점검
 ```
 
-### 레이어 규칙 (MVVM)
+`render-check`는 Playwright와 Chromium이 깔린 환경에서 돕니다. 진짜 암호 연산으로 도는 가짜 백엔드를 붙여 투표를 끝까지 해 보고, 가로 넘침·CSP 위반·투표함 요청의 식별 헤더·서비스 워커 캐시를 확인합니다. 스크린숏은 `.render-check/`에 생기며 커밋하지 않습니다.
 
-```text
-View → ViewModel → Model
+## 지키는 것
+
+- 분석 도구, 외부 스크립트, 외부 글꼴이 없습니다. 글꼴(Pretendard)도 직접 서빙합니다.
+- CSP는 인라인 스크립트를 막고, 연결은 `gpyo-api`·`gpyo-box`·IdP로만 허용합니다. `referrer`는 `no-referrer`입니다.
+- `gpyo-box`로 가는 요청에는 `Authorization` 헤더, 쿠키, 리퍼러가 없습니다.
+- 기기에 남는 것은 선거별 투표권과 서명, 제출 뒤의 검증 코드뿐입니다. 은닉에 쓴 값과 표를 여는 난수는 메모리에만 있습니다. 세션은 탭을 닫으면 사라집니다(`sessionStorage`).
+- 개표 위원의 비밀키는 파일로만 내려받고 서버로 보내지 않습니다.
+
+## PWA
+
+- 서비스 워커(`src/sw.ts`)는 같은 출처의 정적 파일만 담습니다. API와 투표함 요청은 건드리지 않습니다.
+- 새 버전은 "새 버전이 있어요" 안내에서 **새로 고침**을 눌러야 적용됩니다. 투표 도중에 화면이 바뀌지 않게 하려는 것입니다.
+- 오프라인에서는 앱 화면만 뜨고 투표는 할 수 없습니다.
+- 아이콘은 `bun run gen:icons`로 로고에서 다시 만듭니다.
+
+## 배포
+
+`vercel.json`에 SPA 폴백과 보안 헤더가 들어 있습니다.
+
+지금 `gpyo-crypto`는 `file:../gpyo-crypto` 의존성입니다. Vercel은 이 저장소만 받아 가므로 그대로는 빌드되지 않습니다. 배포 전에 git 또는 npm 의존성으로 바꿔야 합니다.
+
+```jsonc
+"gpyo-crypto": "github:<owner>/gpyo-crypto#<tag>"
 ```
 
-- View는 Model에 직접 접근할 수 없습니다.
-- ViewModel은 View(UI)를 참조할 수 없습니다.
-- Model은 최하위 계층으로 ViewModel·View를 참조할 수 없습니다.
+## 구조
 
-ESLint(`eslint-plugin-boundaries`)로 강제됩니다.
+[gsainfoteam/template-csr-fe](https://github.com/gsainfoteam/template-csr-fe)에서 시작했습니다. `src/features/<기능>/{models,viewmodels,views}` 구조와 규칙은 [AGENTS.md](AGENTS.md)에 있습니다.
 
-## 네이밍 컨벤션
+## 라이선스
 
-- `src/` 하위 모든 파일·폴더는 **kebab-case** 사용
-- 단, `src/routes/`는 TanStack Router 파일명 규칙을 따름 (`$id.tsx`, `_layout.tsx` 등)
-
-## Storybook
-
-- **다크 / 라이트 모드**: 툴바(🌙)에서 전환. `data-theme` 어트리뷰트로 제어되며 Tailwind `dark:` variant와 연동됩니다.
-- **언어(i18n)**: 툴바(🌐)에서 `한국어` / `English` 전환. dayjs 로케일이 i18n과 자동으로 동기화됩니다.
-
-## 국제화 (i18n)
-
-[i18next-cli](https://github.com/i18next/i18next-cli)로 번역 키 추출과 타입 생성을 자동화합니다.
-
-`bun run gen:i18n`을 실행하면 (`bun run build` 시 자동 포함) 내부적으로 두 단계를 순서대로 실행합니다.
-
-```bash
-i18next-cli extract   # 소스에서 번역 키 추출 → public/locales/{lang}/{ns}.json
-i18next-cli types     # 번역 파일 → src/@types/i18next.d.ts, resources.d.ts
-```
-
-### 규칙
-
-- **기본 네임스페이스**: `_` (변경 시 `i18next.config.ts`와 `src/common/lib/i18n.ts` 모두 수정)
-- **네임스페이스 구분자**: `:` (예: `t('auth:login.title')`)
-- **키 구분자**: `.`
-- **기본 언어**: `ko` (Primary) / `en` (Secondary)
-- 사용하지 않는 키는 자동 삭제됩니다 (`removeUnusedKeys: true`).
-- 번역 파일 경로: `public/locales/{language}/{namespace}.json`
-
-### 번역 추가 방법
-
-소스에서 `t()` / `useTranslation()` / `<Trans>` 로 키를 사용한 뒤 `bun run gen:i18n`을 실행하면 `public/locales/ko/_.json`에 빈 값으로 키가 추가됩니다. 이후 각 언어 파일에 번역 값을 채웁니다.
-
-```tsx
-const { t } = useTranslation();
-t('greeting.hello'); // 기본 네임스페이스(_)
-t('auth:login.title'); // auth 네임스페이스
-```
-
-## API 타입 생성
-
-[openapi-typescript](https://github.com/openapi-ts/openapi-typescript)로 Swagger/OpenAPI 스키마에서 TypeScript 타입을 생성합니다.
-
-`bun run gen:api`를 실행하면 (`bun run build` 시 자동 포함) 환경 변수에 설정한 Swagger 엔드포인트에서 스키마를 받아 `src/@types/api-schema.ts`를 생성합니다.
-
-필요한 환경 변수:
-
-| 변수               | 설명                         |
-| ------------------ | ---------------------------- |
-| `SWAGGER_URL`      | Swagger JSON / YAML 파일 URL |
-| `SWAGGER_USER`     | Basic Auth 사용자명          |
-| `SWAGGER_PASSWORD` | Basic Auth 비밀번호          |
-
-### 사용 규칙
-
-생성된 `api-schema.ts`의 타입은 **직접 import하지 않습니다.**
-
-```ts
-// ❌ 금지
-import type { components } from '@/@types/api-schema';
-
-// ✅ 허용 — feature model 또는 src/common/lib/api.ts 내부에서만
-import type { components } from '@/@types/api-schema';
-```
-
-각 피처의 `models/index.ts`에서 필요한 타입만 가공·재export하고, 다른 레이어는 그 타입을 사용합니다.
-
-## 환경 변수
-
-`.env.example`을 복사해 `.env.local`을 생성하세요.
-
-```bash
-cp .env.example .env.local
-```
-
-## GitHub Branch Ruleset
-
-`.github/ruleset.json`에 기본 브랜치 보호 규칙이 정의되어 있습니다. 이 템플릿을 사용하는 레포에서는 해당 룰셋을 import해야 합니다.
-
-**적용 방법**: GitHub 레포 → Settings → Rules → Rulesets → **Import a ruleset** → `.github/ruleset.json` 선택
-
-적용되는 규칙:
-
-| 규칙               | 설명                                                                                     |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| 브랜치 삭제 금지   | 기본 브랜치 삭제 불가                                                                    |
-| Force push 금지    | non-fast-forward push 불가                                                               |
-| 선형 히스토리 필수 | squash merge만 허용                                                                      |
-| PR 필수            | 승인 2명, stale review 자동 해제, 마지막 push 후 재승인 필요, 모든 리뷰 스레드 해결 필수 |
-| 상태 체크 필수     | `check-version` CI 통과 필요                                                             |
+AGPL-3.0-only
