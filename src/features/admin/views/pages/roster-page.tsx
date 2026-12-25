@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   AdminHeader,
@@ -22,7 +22,6 @@ import {
   cleanGroupName,
   downloadRejected,
   emailClearedNotice,
-  filterMembers,
   groupNameError,
   hasEmail,
   rejectedMessage,
@@ -60,7 +59,6 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   const group = groups.data?.find((g) => g.id === pickedGroup) ?? groups.data?.[0];
   const versions = useGroupVersions(group?.id);
   const current = versions.data?.[0];
-  const members = useMembers(group?.id, current?.version);
   const createGroup = useCreateGroup(org);
   const upload = useRosterUpload(group?.id);
 
@@ -68,6 +66,17 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   const [file, setFile] = useState<File | null>(null);
   const [paste, setPaste] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // 입력을 멈춘 뒤에 서버에 묻는다. 검색은 명단 전체에서 한다.
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setSearch(query.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(id);
+  }, [query]);
+  const members = useMembers(group?.id, current?.version, page, search);
   // 양식: 처음에는 서버가 머리글을 보고 고르게 두고, 미리 보기가 알려 준 양식으로 맞춘다
   const [template, setTemplate] = useState<TemplateChoice>('auto');
   const [detected, setDetected] = useState(false);
@@ -81,7 +90,10 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   const saved = upload.save.data;
   const result = saved ?? preview;
   const busy = upload.preview.isPending || upload.save.isPending;
-  const shown = filterMembers(members.data?.items ?? [], query);
+  const shown = members.data?.items ?? [];
+  const pages = members.data
+    ? Math.max(Math.ceil(members.data.total / members.data.pageSize), 1)
+    : 1;
   const withEmail = hasEmail(members.data?.items ?? []);
   const nameInvalid = groupNameError(
     name,
@@ -372,9 +384,38 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                       </tr>
                     ))}
                   </AdminTable>
-                  <span className="text-ink-2 text-[13px]">
-                    {formatNumber(members.data.total)}명 중 {formatNumber(shown.length)}명 표시
-                  </span>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-ink-2 text-[13px]" aria-live="polite">
+                      {shown.length === 0
+                        ? search
+                          ? '찾는 사람이 명단에 없어요.'
+                          : '명단이 비어 있어요.'
+                        : `${search ? '찾은 ' : ''}${formatNumber(members.data.total)}명 중 ${formatNumber((members.data.page - 1) * members.data.pageSize + 1)}번째부터 ${formatNumber((members.data.page - 1) * members.data.pageSize + shown.length)}번째까지 보여요.`}
+                    </span>
+                    {pages > 1 && (
+                      <span className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={page <= 1}
+                          onClick={() => setPage((p) => p - 1)}
+                        >
+                          이전
+                        </Button>
+                        <span className="text-ink-2 text-[13px] tabular-nums">
+                          {page} / {pages}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={page >= pages}
+                          onClick={() => setPage((p) => p + 1)}
+                        >
+                          다음
+                        </Button>
+                      </span>
+                    )}
+                  </div>
                 </>
               )}
             </Card>

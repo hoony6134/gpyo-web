@@ -6,7 +6,7 @@ import { cn } from '@/common/utils';
 import { type usePhraseDraft } from '@/features/trustee/viewmodels';
 
 /**
- * 새 복구 문구를 한 번 보여 주고, 종이에 적었는지 몇 낱말을 다시 받아 확인한다.
+ * 새 복구 문구를 한 번 보여 주고, 보관했는지 몇 낱말을 다시 받아 확인한다.
  * 문구는 화면에만 있고 어디에도 저장하지 않는다.
  */
 export function PhraseDraft({
@@ -17,6 +17,7 @@ export function PhraseDraft({
   allowSkipPasskey,
 }: PhraseDraft.Props) {
   const [asking, setAsking] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [inputs, setInputs] = useState<string[]>([]);
   if (!draft.words) return null;
   const busy = draft.finish.isPending;
@@ -25,7 +26,7 @@ export function PhraseDraft({
     return (
       <div className="flex flex-col gap-3.5">
         <span className="text-[15px] leading-[22px] font-semibold">
-          복구 문구예요. 순서대로 종이에 적어 주세요.
+          복구 문구예요. 순서 그대로 안전한 곳에 보관해 주세요.
         </span>
         <ol
           translate="no"
@@ -41,21 +42,33 @@ export function PhraseDraft({
             </li>
           ))}
         </ol>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            void navigator.clipboard
+              ?.writeText(draft.words!.join(' '))
+              .then(() => setCopied(true))
+              .catch(() => setCopied(false));
+          }}
+        >
+          {copied ? '복사했어요' : '복구 문구 복사하기'}
+        </Button>
         <Notice tone="warning" icon={false}>
-          준비를 마치면 다시 볼 수 없어요. 사진으로 찍거나 메신저에 올리지 말고, 종이에 적어 안전한
-          곳에 두세요.
+          준비를 마치면 다시 볼 수 없어요. 비밀번호 관리자의 보안 메모에 넣어 두거나 적어서 보관해
+          주세요. 메신저나 메일로 보내거나 사진첩에 남기지는 말아 주세요.
         </Notice>
         <Button size="md" onClick={() => setAsking(true)}>
-          종이에 적었어요
+          보관했어요
         </Button>
         <Button size="sm" variant="text" onClick={draft.cancel}>
           그만두기
         </Button>
         <ConfirmDialog
           open={asking}
-          title="복구 문구를 다 적었나요?"
-          description="다음 단계에서 적어 둔 낱말 몇 개를 물어봐요. 낱말 24개와 순서를 한 번 더 확인해 주세요."
-          confirmLabel="다 적었어요"
+          title="복구 문구를 보관했나요?"
+          description="다음 단계에서 보관한 낱말 몇 개를 물어봐요. 낱말 24개와 순서를 한 번 더 확인해 주세요."
+          confirmLabel="네, 보관했어요"
           cancelLabel="다시 볼게요"
           onCancel={() => setAsking(false)}
           onConfirm={() => {
@@ -77,7 +90,7 @@ export function PhraseDraft({
       }}
     >
       <span className="text-[15px] leading-[22px] font-semibold">
-        적어 둔 종이를 보고 아래 낱말을 써 주세요.
+        보관해 둔 복구 문구를 보고 아래 낱말을 써 주세요.
       </span>
       <div className="grid grid-cols-2 gap-2.5">
         {draft.positions.map((p, i) => (

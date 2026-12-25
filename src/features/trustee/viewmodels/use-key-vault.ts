@@ -201,7 +201,7 @@ export function usePhraseDraft(
       setWrong(bad);
       if (bad.length)
         throw new Error(
-          `${bad.map((p) => p + 1).join(', ')}번째 낱말이 달라요. 적어 둔 것을 다시 봐 주세요.`,
+          `${bad.map((p) => p + 1).join(', ')}번째 낱말이 달라요. 보관한 문구를 다시 봐 주세요.`,
         );
       await apply(draft.entropy, { skipPasskey: !!o.skipPasskey });
     },

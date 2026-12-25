@@ -78,7 +78,7 @@ export async function decodePhrase(input: string | string[]): Promise<Uint8Array
   if (unknown.length)
     throw new PhraseError(
       'UNKNOWN_WORD',
-      `${unknown.map((i) => i + 1).join(', ')}번째 낱말이 목록에 없어요. 적어 둔 것과 맞춰 봐 주세요.`,
+      `${unknown.map((i) => i + 1).join(', ')}번째 낱말이 목록에 없어요. 보관한 문구와 맞춰 봐 주세요.`,
       unknown,
     );
   const out = new Uint8Array(PHRASE_BYTES + 1);

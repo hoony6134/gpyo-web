@@ -50,7 +50,7 @@ export function UnlockForm({ need, verb, busy, busyLabel, onSubmit }: UnlockForm
             lang="ko"
             aria-label="복구 문구"
             aria-describedby={hintId}
-            placeholder="적어 둔 낱말 24개를 차례대로 띄어 써 주세요"
+            placeholder="보관해 둔 낱말 24개를 차례대로 띄어 써 주세요"
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="none"

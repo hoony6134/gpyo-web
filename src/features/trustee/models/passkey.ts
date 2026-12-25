@@ -148,6 +148,16 @@ export const browserPasskeys: PasskeyProvider = {
   },
 };
 
+/** 패스키를 만들지 못한 까닭. BROWSER: 브라우저가 지원하지 않음. AUTHENTICATOR: 고른 저장 위치가 지원하지 않음. */
+export type PasskeyRefusal = 'BROWSER' | 'AUTHENTICATOR';
+let lastRefusal: PasskeyRefusal | null = null;
+/** 가장 최근에 패스키를 만들지 못한 까닭. 화면에서 안내를 고르는 데 쓴다. */
+export const lastPasskeyRefusal = () => lastRefusal;
+const refuse = (why: PasskeyRefusal) => {
+  lastRefusal = why;
+  return null;
+};
+
 export type NewPasskey = { credentialId: Uint8Array; prfSalt: Uint8Array; prf: Uint8Array };
 
 /**
@@ -162,24 +172,30 @@ export async function registerPasskey(
     exclude?: Uint8Array[];
   },
 ): Promise<NewPasskey | null> {
-  if ((await p.prfSupport()) === false) return null;
+  lastRefusal = null;
+  if ((await p.prfSupport()) === false) return refuse('BROWSER');
   const prfSalt = randomBytes(32);
   let made: Awaited<ReturnType<PasskeyProvider['create']>>;
   try {
     made = await p.create({ ...o, prfSalt, exclude: o.exclude ?? [] });
   } catch (e) {
-    if (e instanceof PasskeyError && e.reason === 'UNAVAILABLE') return null;
+    if (e instanceof PasskeyError && e.reason === 'UNAVAILABLE') return refuse('BROWSER');
     throw e;
   }
   const { credentialId } = made;
-  if (!made.prfEnabled) {
-    await p.forget({ rpId: o.rpId, credentialId });
-    return null;
+  // 만들 때 "된다"고 알려 주지 않는 인증기도 있어서, 값을 못 받았으면 한 번 더 확인해 직접 받아 본다.
+  let prf = made.prf;
+  if (!prf) {
+    try {
+      prf = (await p.get({ rpId: o.rpId, credentialId, prfSalt })).prf;
+    } catch (e) {
+      if (made.prfEnabled) throw e;
+      prf = null;
+    }
   }
-  const prf = made.prf ?? (await p.get({ rpId: o.rpId, credentialId, prfSalt })).prf;
   if (!prf || prf.length !== 32) {
     await p.forget({ rpId: o.rpId, credentialId });
-    return null;
+    return refuse('AUTHENTICATOR');
   }
   return { credentialId, prfSalt, prf };
 }

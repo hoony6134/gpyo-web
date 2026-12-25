@@ -97,8 +97,10 @@ export const adminApi = (api: ApiClient) => ({
     if (source.template) form.append('template', source.template);
     return api.postForm<VersionResult>(path, form);
   },
-  members: (groupId: string, version: number, page = 1) =>
-    api.get<MembersPage>(`/groups/${enc(groupId)}/versions/${version}/members?page=${page}`),
+  members: (groupId: string, version: number, page = 1, q = '') =>
+    api.get<MembersPage>(
+      `/groups/${enc(groupId)}/versions/${version}/members?page=${page}&pageSize=100${q ? `&q=${enc(q)}` : ''}`,
+    ),
 
   createElection: (org: string, input: CreateElectionInput) =>
     api.post<ElectionRef>(`/orgs/${enc(org)}/elections`, input),

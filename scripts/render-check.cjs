@@ -1113,8 +1113,14 @@ async function fakeBackends() {
       }
       return [201, result];
     }
-    if (m(/^\/groups\/g1\/versions\/\d+\/members/))
-      return [200, { items: members, total: 1283, page: 1, pageSize: 50 }];
+    if (m(/^\/groups\/g1\/versions\/\d+\/members/)) {
+      // 검색어는 서버가 받아 명단 전체에서 찾는다
+      const q = query?.get('q') ?? '';
+      const found = q
+        ? members.filter((p) => p.studentId.includes(q) || p.name.includes(q))
+        : members;
+      return [200, { items: found, total: q ? found.length : 1283, page: 1, pageSize: 100 }];
+    }
     if ((r = requestsApi(method, path, body))) return r;
     if ((r = vaultApi(method, path, body, query))) return r;
     if ((r = m(/^\/elections\/([^/]+)\/trustees\/me\/key$/)) && method === 'POST') {
@@ -1790,10 +1796,10 @@ async function fakeBackends() {
       const words = await list.locator('li span:last-child').allTextContents();
       if (words.length !== 24) bad(`복구 문구가 ${words.length}낱말이에요`);
       if (shotName) await shot(page, `${tag}-${shotName}`);
-      await page.getByRole('button', { name: '종이에 적었어요' }).click();
-      await page.getByRole('dialog', { name: '복구 문구를 다 적었나요?' }).waitFor();
+      await page.getByRole('button', { name: '보관했어요', exact: true }).click();
+      await page.getByRole('dialog', { name: '복구 문구를 보관했나요?' }).waitFor();
       if (shotName) await shot(page, `${tag}-${shotName}-dialog`, { full: false });
-      await page.getByRole('button', { name: '다 적었어요' }).click();
+      await page.getByRole('button', { name: '네, 보관했어요' }).click();
       const asked = await page.getByLabel(/번째 낱말$/).all();
       if (asked.length !== 4) bad(`확인할 낱말 칸이 ${asked.length}개예요`);
       const labels = await page.locator('label span', { hasText: /번째 낱말$/ }).allTextContents();
@@ -1819,7 +1825,7 @@ async function fakeBackends() {
     await first.asked[0].fill(first.words[first.positions[0]]);
     await page.getByRole('button', { name: '확인하고 패스키 만들기' }).click();
     await page
-      .getByText(hasPrf ? '패스키와 복구 문구를 등록했어요.' : '복구 문구만 등록했어요')
+      .getByText(hasPrf ? '패스키와 복구 문구를 등록했어요.' : '복구 문구만 등록했으니')
       .waitFor();
     await shot(page, `${tag}-04-ready`);
     if (hasPrf !== !!v.passkey) bad(`패스키 등록 여부가 달라요: ${JSON.stringify(v.passkey)}`);
@@ -2026,9 +2032,7 @@ async function fakeBackends() {
       await page.getByRole('button', { name: '복구 문구로 확인하고 패스키 만들기' }).click();
       await fillPhrase(second.words);
       await page.getByRole('button', { name: '복구 문구로 확인하고 패스키 만들기' }).click();
-      await page
-        .getByText('이 기기에서는 패스키로 키를 보관할 수 없어요. 바뀐 것은 없어요.')
-        .waitFor();
+      await page.getByText('바뀐 것은 없어요.').waitFor();
       await shot(page, `${tag}-17-passkey-unavailable`);
       if (v.passkey) bad('PRF 가 없는데 패스키가 등록됐어요');
     }

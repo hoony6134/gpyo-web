@@ -107,8 +107,14 @@ function rosterBackend({ group, iso, record }) {
             ],
           ]
         : [404, { code: 'NOT_FOUND', message: '명단을 찾을 수 없습니다.' }];
-    if (/^\/groups\/g2\/versions\/\d+\/members/.test(path))
-      return [200, { items: freshmen, total: 312, page: 1, pageSize: 50 }];
+    if (/^\/groups\/g2\/versions\/\d+\/members/.test(path)) {
+      // 검색어는 서버가 받아 명단 전체에서 찾는다
+      const q = query?.get('q') ?? '';
+      const found = q
+        ? freshmen.filter((p) => p.studentId.includes(q) || p.name.includes(q))
+        : freshmen;
+      return [200, { items: found, total: q ? found.length : 312, page: 1, pageSize: 100 }];
+    }
     if (path === '/groups/g2/versions' && method === 'POST') {
       // 호실배정표를 붙여 넣으면 글 그대로 오고, 양식은 housing 이다
       if (typeof body.text !== 'string' || body.template !== 'housing')
@@ -180,6 +186,8 @@ async function rosterScenario({ page, go, shot, problems, backends, label }) {
     bad('가리기를 켰는데 학번이 그대로 보여요');
   // 가린 채로도 학번 전체로 찾을 수 있다
   await page.getByLabel('학번이나 이름 검색').fill('20245001');
+  // 검색어는 잠깐 뒤에 서버로 보낸다
+  await page.getByText(/^찾은 1명 중/).waitFor();
   if ((await table.getByRole('row').count()) !== 2) bad('가린 채로 학번 전체 검색이 안 돼요');
   await table.getByText('김지스트').waitFor();
   await shot(page, `roster-${label}-01-masked-search`);

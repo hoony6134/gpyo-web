@@ -18,6 +18,7 @@ import {
   useEscrowCheck,
   usePasskeyChange,
   usePhraseDraft,
+  lastPasskeyRefusal,
 } from '@/features/trustee/viewmodels';
 
 import { PhraseDraft } from './phrase-draft';
@@ -28,6 +29,13 @@ const when = (iso: string | null | undefined) => (iso ? formatShort(iso) : '아�
 /**
  * 키 보관 카드. 계정에 하나뿐인 패스키와 복구 문구의 상태를 보여 주고, 처음 준비·보관 확인·바꾸기를 한다.
  */
+/** 패스키를 만들지 못한 까닭을 풀어서 말한다. */
+function passkeyRefusalText() {
+  return lastPasskeyRefusal() === 'AUTHENTICATOR'
+    ? '방금 고른 패스키 저장 위치는 키 보관에 필요한 기능을 지원하지 않아요. iCloud 키체인이나 Google 비밀번호 관리자처럼 다른 저장 위치를 골라 다시 해 보세요. 방금 만들어진 패스키는 쓰이지 않으니 지워도 돼요.'
+    : '이 브라우저에서는 패스키로 키를 보관할 수 없어요. 최신 Chrome, Safari, Edge에서 다시 해 보세요.';
+}
+
 export function VaultCard({ vault, target, importer }: VaultCard.Props) {
   const [setup, setSetup] = useState<{ passkey: boolean } | null>(null);
   const [panel, setPanel] = useState<'check' | 'passkey' | 'phrase' | null>(null);
@@ -86,8 +94,8 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
               중 하나만 있으면 돼요. 한 번 준비하면 앞으로 맡는 모든 선거에 같이 써요.
             </span>
             <ol className="text-ink-2 m-0 flex list-decimal flex-col gap-1 pl-5 text-[15px] leading-[22px]">
-              <li>복구 문구 24낱말을 종이에 적어요.</li>
-              <li>적은 낱말 몇 개를 다시 써서 확인해요.</li>
+              <li>복구 문구 24낱말을 안전한 곳에 보관해요.</li>
+              <li>보관한 낱말 몇 개를 다시 써서 확인해요.</li>
               <li>이 기기에 패스키를 만들어요.</li>
             </ol>
             <Notice tone="warning" icon={false}>
@@ -121,7 +129,7 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
         <Notice tone={setup.passkey ? 'positive' : 'warning'}>
           {setup.passkey
             ? '패스키와 복구 문구를 등록했어요.'
-            : '이 기기에서는 패스키로 키를 보관할 수 없어서 복구 문구만 등록했어요. 적어 둔 종이를 꼭 보관해 주세요.'}
+            : `${passkeyRefusalText()} 복구 문구만 등록했으니 꼭 잘 보관해 주세요.`}
         </Notice>
       )}
       <InfoRow label="패스키">
@@ -228,7 +236,7 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
         <Notice tone={passkeyChange.data ? 'positive' : 'warning'}>
           {passkeyChange.data
             ? '새 패스키를 등록하고, 맡겨 둔 키를 모두 새 패스키로 다시 잠갔어요.'
-            : '이 기기에서는 패스키로 키를 보관할 수 없어요. 바뀐 것은 없어요.'}
+            : `${passkeyRefusalText()} 바뀐 것은 없어요.`}
         </Notice>
       )}
       {passkeyChange.isError && (
@@ -265,7 +273,7 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
       )}
       {phraseChanged && (
         <Notice tone="positive">
-          복구 문구를 바꾸고, 맡겨 둔 키를 모두 새 문구로 다시 잠갔어요. 예전 종이는 버려도 돼요.
+          복구 문구를 바꾸고, 맡겨 둔 키를 모두 새 문구로 다시 잠갔어요. 예전 문구는 지워도 돼요.
         </Notice>
       )}
 
@@ -297,7 +305,7 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
       <ConfirmDialog
         open={askPhrase}
         title="복구 문구를 바꿀까요?"
-        description="새 문구를 종이에 적은 다음, 맡겨 둔 키를 모두 새 문구로 다시 잠가요. 예전 문구로는 더 열 수 없어요."
+        description="새 문구를 보관한 다음, 맡겨 둔 키를 모두 새 문구로 다시 잠가요. 예전 문구로는 더 열 수 없어요."
         confirmLabel="계속"
         onCancel={() => setAskPhrase(false)}
         onConfirm={() => {

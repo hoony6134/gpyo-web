@@ -189,3 +189,6 @@ export function useTrusteeDecrypt(info: ElectionInfo | undefined, vault: KeyVaul
       ]),
   });
 }
+
+/** 가장 최근에 패스키를 만들지 못한 까닭. */
+export { lastPasskeyRefusal } from '../models';

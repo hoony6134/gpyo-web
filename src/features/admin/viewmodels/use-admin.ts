@@ -1,6 +1,12 @@
 import { useState } from 'react';
 
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { api, isHttpError } from '@/common/lib';
 import { downloadText } from '@/common/utils';
@@ -287,11 +293,18 @@ export function useDeleteGroup(org: string | undefined) {
   };
 }
 
-export function useMembers(groupId: string | undefined, version: number | undefined) {
+/** 명단의 한 쪽. 검색어는 서버로 보내 명단 전체에서 찾는다. */
+export function useMembers(
+  groupId: string | undefined,
+  version: number | undefined,
+  page = 1,
+  q = '',
+) {
   return useQuery({
-    queryKey: ['members', groupId, version],
-    queryFn: () => client.members(groupId!, version!),
+    queryKey: ['members', groupId, version, page, q],
+    queryFn: () => client.members(groupId!, version!, page, q),
     enabled: !!groupId && version !== undefined,
+    placeholderData: keepPreviousData,
     retry,
   });
 }
