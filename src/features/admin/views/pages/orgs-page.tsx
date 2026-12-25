@@ -247,7 +247,7 @@ function OrgAdmins({ org, userId }: { org: Org; userId: string }) {
                 size="sm"
                 variant="secondary"
                 className="h-9 px-3.5 text-sm"
-                disabled={revoke.isPending}
+                disabled={revoke.isPending || admins.length <= 1}
                 aria-label={`${org.name} 관리자 ${who} 권한 회수`}
                 onClick={() => {
                   const ask =
@@ -263,6 +263,11 @@ function OrgAdmins({ org, userId }: { org: Org; userId: string }) {
           );
         })}
       </ul>
+      {admins.length === 1 && (
+        <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+          관리자가 한 명뿐이면 회수할 수 없어요. 다른 관리자를 먼저 추가해 주세요.
+        </p>
+      )}
       {revoke.isError && <Notice tone="negative">{accessErrorMessage(revoke.error)}</Notice>}
       <form onSubmit={add} className="flex flex-wrap items-end gap-2.5">
         <label className="flex min-w-[140px] flex-1 flex-col gap-1.5">
