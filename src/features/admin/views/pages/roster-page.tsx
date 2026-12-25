@@ -32,12 +32,21 @@ import {
   useCreateGroup,
   useGroupVersions,
   useGroups,
+  useHouseImport,
   useManagedOrgs,
   useMembers,
   useRosterUpload,
 } from '@/features/admin/viewmodels';
 
-import { AdminTable, ChipSelect, RosterManage, StatTile, Td, TemplatePicker } from '../components';
+import {
+  AdminTable,
+  ChipSelect,
+  HouseImportCard,
+  RosterManage,
+  StatTile,
+  Td,
+  TemplatePicker,
+} from '../components';
 
 /** 명단이 오기 전에 표 자리를 잡아 둔다. */
 function TableSkeleton() {
@@ -63,6 +72,7 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   const members = useMembers(group?.id, current?.version);
   const createGroup = useCreateGroup(org);
   const upload = useRosterUpload(group?.id);
+  const house = useHouseImport();
 
   const [name, setName] = useState('');
   const [file, setFile] = useState<File | null>(null);
@@ -74,9 +84,12 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
   // 학번은 그대로 보여 주고, 화면을 함께 볼 때만 가린다. 새로 고치면 다시 보인다.
   const [masked, setMasked] = useState(false);
   const [removed, setRemoved] = useState<{ name: string; result: GroupDeleteResult } | null>(null);
+  // 하우스 사이트에서 가져오기 안내를 펼쳤는가
+  const [houseOpen, setHouseOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const draft: RosterDraft | null = file ? { file } : paste !== null ? { text: paste } : null;
+  const fromHouse = house.state.step === 'ready' ? house.state.data : null;
   const preview = upload.preview.data;
   const saved = upload.save.data;
   const result = saved ?? preview;
@@ -96,6 +109,8 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
     setPaste(null);
     setTemplate('auto');
     setDetected(false);
+    setHouseOpen(false);
+    house.reset();
     upload.reset();
   };
   const pickGroup = (id: string) => {
@@ -126,6 +141,18 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
               <Button size="sm" onClick={() => fileInput.current?.click()}>
                 파일 올리기
               </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-expanded={houseOpen}
+                onClick={() => {
+                  const next = !houseOpen;
+                  clearDraft();
+                  setHouseOpen(next);
+                }}
+              >
+                하우스 사이트에서 가져오기
+              </Button>
               <input
                 ref={fileInput}
                 type="file"
@@ -148,6 +175,36 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
 
       <div className="flex flex-wrap items-start gap-6 max-[760px]:gap-4">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-5 max-[760px]:gap-4">
+          {group && houseOpen && !saved && (
+            <HouseImportCard
+              state={house.state}
+              previewing={upload.preview.isPending}
+              saving={upload.save.isPending}
+              previewed={!!preview}
+              nextVersion={(current?.version ?? 0) + 1}
+              error={
+                upload.preview.isError
+                  ? errorMessage(previewError)
+                  : upload.save.isError
+                    ? errorMessage(upload.save.error)
+                    : null
+              }
+              onStart={() => {
+                upload.reset();
+                // 받아 오면 곧바로 미리 보기까지 간다. 저장은 관리자가 확인한 뒤에 누른다.
+                house.start((data) =>
+                  upload.preview.mutate({ draft: { rows: data.rows }, template: 'standard' }),
+                );
+              }}
+              onPreview={(data) =>
+                upload.preview.mutate({ draft: { rows: data.rows }, template: 'standard' })
+              }
+              onSave={(data) =>
+                upload.save.mutate({ draft: { rows: data.rows }, template: 'standard' })
+              }
+              onCancel={clearDraft}
+            />
+          )}
           {group && draft && !saved && (
             <Card tone="admin" as="section" className="flex flex-col gap-4">
               <SectionTitle>{file ? '올릴 파일' : '붙여 넣을 명단'}</SectionTitle>
@@ -276,14 +333,17 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                 />
               </div>
               <span className="text-ink-2 text-[13px] leading-[19px]">
-                '{templateLabel(result.template)}' 양식으로 읽었어요. 추가{' '}
-                {formatNumber(result.changes.added)}명, 삭제 {formatNumber(result.changes.removed)}
-                명, 변경 {formatNumber(result.changes.changed)}명이에요.
+                {fromHouse
+                  ? '하우스 사이트에서 가져온 명단이에요.'
+                  : `'${templateLabel(result.template)}' 양식으로 읽었어요.`}{' '}
+                추가 {formatNumber(result.changes.added)}명, 삭제{' '}
+                {formatNumber(result.changes.removed)}명, 변경{' '}
+                {formatNumber(result.changes.changed)}명이에요.
               </span>
               {categories && (
                 <span className="text-[14px] leading-5">
                   <span className="text-ink-2 mr-1.5 text-[13px] font-semibold">
-                    {result.template === 'housing' ? '하우스별' : '분류별'}
+                    {result.template === 'housing' || fromHouse ? '하우스별' : '분류별'}
                   </span>
                   {categories}
                 </span>

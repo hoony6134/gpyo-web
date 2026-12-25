@@ -1,4 +1,5 @@
 export * from './admin-table';
+export * from './house-import-card';
 export * from './materials-editor';
 export * from './quota-request-panel';
 export * from './ranked-settings';

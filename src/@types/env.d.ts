@@ -8,6 +8,9 @@ interface ImportMetaEnv {
   readonly VITE_IDP_SCOPE?: string;
   readonly VITE_AUTH_MODE?: string;
   readonly VITE_VERIFIER_URL?: string;
+  readonly VITE_HOUSE_SITE_URL?: string;
+  readonly VITE_HOUSE_API_URL?: string;
+  readonly VITE_HOUSE_MESSAGE_ORIGINS?: string;
 }
 
 interface ImportMeta {
