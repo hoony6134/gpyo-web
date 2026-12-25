@@ -312,7 +312,13 @@ async function houseScenario({ context, page, go, shot, problems, backends, hous
   const firstState = await consent(popup);
   await card.getByText('허용을 기다리고 있어요.').waitFor();
   await shot(page, `house-${label}-02-waiting`);
-  await popup.getByRole('button', { name: '취소' }).click();
+  // 이 버튼은 누르는 즉시 창을 닫는다. 누른 것을 확인하기 전에 창이 닫혀도 실패로 보지 않는다.
+  await popup
+    .getByRole('button', { name: '취소' })
+    .click()
+    .catch((err) => {
+      if (!popup.isClosed()) throw err;
+    });
   await card.getByText('하우스 사이트에서 허용하지 않았어요.').waitFor();
   if (!popup.isClosed()) await popup.waitForEvent('close');
   await shot(page, `house-${label}-03-denied`);
