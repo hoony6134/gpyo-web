@@ -39,7 +39,7 @@ import {
 import { roleName } from '@/features/auth';
 import { useElections } from '@/features/election';
 
-import { AdminTable, ChipSelect, Td } from '../components';
+import { AdminTable, ChipSelect, RoleMatrix, Td } from '../components';
 
 const resourceLabels: Record<string, string> = {
   SYSTEM: '시스템',
@@ -123,6 +123,7 @@ function AccessBody({ userId, access }: { userId: string; access: Access }) {
               error={grants.error}
             />
             <GiveForm key={`give-${choice.key}`} scope={choice.scope} roles={choice.roles} />
+            <RoleMatrix />
             <span className="text-ink-2 text-[13px] leading-[18px]">
               후보자와 선거운동원에게는 관리, 심사, 개표 역할을 주지 말아 주세요. 주고 회수한 일은
               모두 감사 로그에 남아요.

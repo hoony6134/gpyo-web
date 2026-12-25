@@ -1703,6 +1703,16 @@ async function fakeBackends() {
     await page.getByText('선거를 확정했어요').waitFor();
     await page.getByRole('link', { name: '단체 화면으로 가기' }).waitFor();
     await shot(page, `admin-${label}-07-access`);
+    // 역할 비교표: 접혀 있다가 누르면 펼쳐진다.
+    const matrix = page.getByText('역할마다 할 수 있는 일 비교하기');
+    if (await page.getByRole('table', { name: '역할별로 할 수 있는 일' }).isVisible())
+      problems.push(`[access ${label}] 역할 비교표가 처음부터 펼쳐져 있어요`);
+    await matrix.click();
+    await page.getByRole('table', { name: '역할별로 할 수 있는 일' }).waitFor();
+    const marks = await page.getByLabel('할 수 있어요').count();
+    if (marks !== 34) problems.push(`[access ${label}] 역할 비교표의 표시 수가 달라요: ${marks}`);
+    await shot(page, `admin-${label}-07x-access-roles`);
+    await matrix.click();
     {
       const give = page.getByRole('button', { name: '권한 주기' });
       await page.getByLabel('학번', { exact: true }).fill('20249999');

@@ -13,3 +13,4 @@ export * from './roster-admin';
 export * from './use-access';
 export * from './use-admin';
 export * from './use-requests';
+export * from './role-matrix';
