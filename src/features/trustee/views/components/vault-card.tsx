@@ -59,7 +59,16 @@ export function VaultCard({ vault, target, importer, secretFile }: VaultCard.Pro
   const info = vault.vault;
   const hasPasskey = !!info?.passkey;
   const inUse = (info?.escrows ?? []).some(
-    (e) => !['DRAFT', 'TALLIED', 'PUBLISHED', 'CONFIRMED', 'CLOSED_UNOPENED', 'CANCELLED', 'INVALIDATED'].includes(e.status),
+    (e) =>
+      ![
+        'DRAFT',
+        'TALLIED',
+        'PUBLISHED',
+        'CONFIRMED',
+        'CLOSED_UNOPENED',
+        'CANCELLED',
+        'INVALIDATED',
+      ].includes(e.status),
   );
   const check = useEscrowCheck(vault, target);
   const passkeyChange = usePasskeyChange(vault);
@@ -316,7 +325,8 @@ export function VaultCard({ vault, target, importer, secretFile }: VaultCard.Pro
       </div>
       {inUse && (
         <p className="text-ink-3 m-0 text-[13px] leading-[19px]">
-          아직 개표가 끝나지 않은 선거의 키가 맡겨져 있어서 지금은 처음부터 다시 만들 수 없어요. 그 선거가 끝나면 할 수 있어요.
+          아직 개표가 끝나지 않은 선거의 키가 맡겨져 있어서 지금은 처음부터 다시 만들 수 없어요. 그
+          선거가 끝나면 할 수 있어요.
         </p>
       )}
       {resetState.error && <Notice tone="negative">{resetState.error}</Notice>}
