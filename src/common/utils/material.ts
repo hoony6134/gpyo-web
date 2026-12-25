@@ -70,5 +70,5 @@ export function safeMaterials(raw: unknown): Material[] {
 /** 링크에 적는 글. 제목이 종류 이름과 같으면 한 번만 적는다. */
 export function materialText(m: Material): string {
   const kind = MATERIAL_KIND_LABEL[m.kind];
-  return m.title === kind ? kind : `${kind} · ${m.title}`;
+  return m.title === kind ? kind : `${kind}: ${m.title}`;
 }

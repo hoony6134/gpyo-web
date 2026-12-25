@@ -30,6 +30,67 @@ import { ReasonForm } from './reason-form';
 import { StatTile } from './setting-row';
 
 /**
+ * 승인을 받아야 볼 수 있는 선거에서 열람을 요청하는 입력. 다른 관리자가 승인하면 요청한 사람만 24시간 동안 본다.
+ * 참여 현황과 명부 없는 선거의 참여자 목록이 같은 승인 규칙을 쓴다.
+ */
+export function ParticipationAccessRequest({
+  id,
+  error,
+  onRetry,
+}: {
+  id: string;
+  error: unknown;
+  onRetry: () => void;
+}) {
+  const [requesting, setRequesting] = useState(false);
+  const request = useLifecycleAction(id);
+  const actions = useElectionActions(id, true);
+  const waiting = (actions.data ?? []).find(
+    (a) => a.kind === 'EXPORT_VOTER_LIST' && a.status === 'PENDING' && a.mine,
+  );
+  return (
+    <>
+      <Notice>{errorMessage(error)}</Notice>
+      {waiting ? (
+        <span className="text-ink-2 text-sm">
+          열람 요청이 승인을 기다리고 있어요. 승인이 끝나면 24시간 동안 볼 수 있어요.
+        </span>
+      ) : requesting ? (
+        <ReasonForm
+          label="참여 현황을 보려는 이유"
+          placeholder="예: 선거 시행세칙에 따른 투표 독려"
+          submitLabel="열람 요청하기"
+          confirm={{
+            title: '참여 현황 열람을 요청할까요?',
+            description:
+              '다른 관리자가 승인하면 요청한 사람만 24시간 동안 볼 수 있어요. 요청과 승인은 감사 기록에 남아요.',
+            confirmLabel: '요청하기',
+          }}
+          busy={request.isPending}
+          error={request.isError ? request.error : undefined}
+          onCancel={() => setRequesting(false)}
+          onSubmit={(reason) =>
+            request.mutate(
+              { kind: 'EXPORT_VOTER_LIST', reason },
+              { onSuccess: () => setRequesting(false) },
+            )
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap gap-2.5">
+          <Button size="sm" onClick={() => setRequesting(true)}>
+            열람 요청하기
+          </Button>
+          <Button size="sm" variant="secondary" onClick={onRetry}>
+            다시 확인하기
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
  * 참여 현황: 선거인마다 투표권을 받았는지(기명투표는 투표했는지).
  * 민감한 명단이라 누를 때만 불러오고, 볼 때마다 감사 기록에 남는다. 표의 내용과는 이어지지 않는다.
  * 승인자 수를 정해 둔 선거에서는 열람을 요청하고, 다른 관리자가 승인한 뒤 24시간 동안 본다.
@@ -41,16 +102,10 @@ export function ParticipationSection({ id }: { id: string }) {
   const [offset, setOffset] = useState(0);
   const [full, setFull] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [requesting, setRequesting] = useState(false);
   const search = useSettled(q.trim());
   const page = useParticipation(id, { filter, q: search, offset }, opened);
   const exporter = useParticipationExport(id);
-  const request = useLifecycleAction(id);
   const locked = page.isError && needsParticipationApproval(page.error);
-  const actions = useElectionActions(id, locked);
-  const waiting = (actions.data ?? []).find(
-    (a) => a.kind === 'EXPORT_VOTER_LIST' && a.status === 'PENDING' && a.mine,
-  );
   const data = page.data;
   const words = data ? participationWords(data.basis) : null;
   const shown = (studentId: string) => (full ? studentId : maskStudentId(studentId));
@@ -90,44 +145,7 @@ export function ParticipationSection({ id }: { id: string }) {
       {page.isError && !locked && <Notice tone="negative">{errorMessage(page.error)}</Notice>}
 
       {locked && (
-        <>
-          <Notice>{errorMessage(page.error)}</Notice>
-          {waiting ? (
-            <span className="text-ink-2 text-sm">
-              열람 요청이 승인을 기다리고 있어요. 승인이 끝나면 24시간 동안 볼 수 있어요.
-            </span>
-          ) : requesting ? (
-            <ReasonForm
-              label="참여 현황을 보려는 이유"
-              placeholder="예: 선거 시행세칙에 따른 투표 독려"
-              submitLabel="열람 요청하기"
-              confirm={{
-                title: '참여 현황 열람을 요청할까요?',
-                description:
-                  '다른 관리자가 승인하면 요청한 사람만 24시간 동안 볼 수 있어요. 요청과 승인은 감사 기록에 남아요.',
-                confirmLabel: '요청하기',
-              }}
-              busy={request.isPending}
-              error={request.isError ? request.error : undefined}
-              onCancel={() => setRequesting(false)}
-              onSubmit={(reason) =>
-                request.mutate(
-                  { kind: 'EXPORT_VOTER_LIST', reason },
-                  { onSuccess: () => setRequesting(false) },
-                )
-              }
-            />
-          ) : (
-            <div className="flex flex-wrap gap-2.5">
-              <Button size="sm" onClick={() => setRequesting(true)}>
-                열람 요청하기
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => page.refetch()}>
-                다시 확인하기
-              </Button>
-            </div>
-          )}
-        </>
+        <ParticipationAccessRequest id={id} error={page.error} onRetry={() => page.refetch()} />
       )}
 
       {data && words && (

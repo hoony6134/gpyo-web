@@ -1,4 +1,5 @@
 export * from './admin-table';
+export * from './electorate-fields';
 export * from './house-import-card';
 export * from './materials-editor';
 export * from './milestones-editor';
@@ -12,6 +13,7 @@ export * from './role-matrix';
 export * from './election-grants-section';
 export * from './electorate-section';
 export * from './participation-section';
+export * from './participants-section';
 export * from './election-requests-section';
 export * from './lifecycle-panel';
 export * from './pending-actions';

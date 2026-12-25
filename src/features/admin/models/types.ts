@@ -1,10 +1,15 @@
 // gpyo-api 의 관리용 요청·응답을 손으로 옮긴 타입 (gpyo-docs/API.md, gpyo-api/src 의 DTO).
 import { type Material } from '@/common/utils';
-import { type BallotType, type Extension, type WinRuleKind } from '@/features/election/models';
+import {
+  type BallotType,
+  type ElectorateMode,
+  type Extension,
+  type WinRuleKind,
+} from '@/features/election/models';
 
 import { type ApprovalRules } from './lifecycle';
 
-export type { BallotType, Extension, Material, WinRuleKind };
+export type { BallotType, ElectorateMode, Extension, Material, WinRuleKind };
 
 /** 당선·가결 기준. subject 는 찬반 문항이 안건(가결·부결)인지 후보(당선·낙선)인지 */
 export type WinRule = { kind: WinRuleKind; subject?: 'MOTION' | 'CANDIDATE' };
@@ -58,6 +63,8 @@ export type GrantItem = {
   expiresAt: string | null;
   /** 옛 서버는 주지 않는다 */
   user?: { name: string; studentId: string | null };
+  /** 지금 회수할 수 없는 이유. 회수하면 관리할 사람이 아무도 남지 않는 권한이다. 옛 서버는 주지 않는다 */
+  revokeBlockedBy?: 'LAST_ORG_ADMIN' | 'LAST_ELECTION_ADMIN' | null;
 };
 
 /** POST /grants */
@@ -135,7 +142,8 @@ export type ElectionRulesInput = {
   quorum: { enabled: boolean; turnoutPct: number };
   allowEarlyClose: boolean;
   onShortfall: 'COMMITTEE';
-  extension: { enabled: boolean; max: number };
+  /** maxMinutes: 한 번에 늘릴 수 있는 시간(분). 보내지 않으면 처음 정한 투표 기간까지 */
+  extension: { enabled: boolean; max: number; maxMinutes?: number };
   /** 참여 현황(누가 투표권을 받았는지) 보기를 허용할지 */
   voterList: { enabled: boolean };
   errorLimitPct: number | null;
@@ -164,8 +172,14 @@ export type CreateElectionInput = {
     winRule?: WinRule;
   }[];
   rules: ElectionRulesInput;
-  groupVersionId: string;
-  categoryFilter?: string;
+  /** 누가 투표할 수 있는지. 보내지 않으면 명부 방식이다 */
+  electorateMode?: ElectorateMode;
+  /** 명부 방식에서만 보낸다. 초안을 고칠 때 null 이면 지정을 푼다 */
+  groupVersionId?: string | null;
+  categoryFilter?: string | null;
+  /** 명부 없는 선거: 투표율의 분모로 쓰는 전체 학생 수와 그 출처 */
+  electorateTotal?: number | null;
+  electorateNote?: string | null;
   turnoutVisibility: TurnoutVisibility;
   /** 0 = 실시간, -1 = 마감 후에만 */
   turnoutRefreshMin: number;
@@ -249,6 +263,12 @@ export type AdminStatus = {
   trustees: TrusteeStatus[];
   // 아래는 옛 서버가 주지 않는다
   ballotType?: BallotType;
+  electorateMode?: ElectorateMode;
+  electorateTotal?: number | null;
+  electorateNote?: string | null;
+  /** 명부 없는 선거: 무효로 처리한 참여자 수와 그것을 뺀 유효 참여 수 */
+  invalid?: number | null;
+  valid?: number | null;
   approvalRules?: ApprovalRules;
   extensions?: Extension[];
   /** 취소·미개표 종결·무효 처리한 시각과 사유 */

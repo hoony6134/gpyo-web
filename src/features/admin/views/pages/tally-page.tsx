@@ -30,13 +30,16 @@ import {
   MilestoneList,
   decisionView,
   decisionsOf,
+  ParticipantSummaryView,
   endedNotice,
+  isOpenElectorate,
   isRankedContest,
   milestoneProgress,
   milestonesOf,
   phaseOf,
   quorumPctOf,
   useElectionInfo,
+  useParticipantSummary,
   useReleaseTally,
 } from '@/features/election';
 
@@ -72,12 +75,16 @@ export function TallyPage({ id }: TallyPage.Props) {
   const issued = status?.issued ?? null;
   const ballots = status?.ballots ?? null;
   const electorate = status?.electorate ?? null;
-  const pct = issued !== null && electorate ? (issued / electorate) * 100 : null;
+  // 명부 없는 선거는 무효 처리한 참여자를 뺀 유효 참여 수로 투표율을 계산한다
+  const openElectorate = isOpenElectorate(status);
+  const counted = issued === null ? null : (status?.valid ?? issued);
+  const pct = counted !== null && electorate ? (counted / electorate) * 100 : null;
   // 마일스톤은 보여 주기만 한다. 개표 단계의 판정에는 쓰지 않는다.
   const milestones =
-    issued !== null && electorate
-      ? milestoneProgress(milestonesOf(status?.rules), electorate, issued)
+    counted !== null && electorate
+      ? milestoneProgress(milestonesOf(status?.rules), electorate, counted)
       : [];
+  const summary = useParticipantSummary(id, openElectorate && closed);
   // 기준을 넘었는지는 서버가 판정한 값을 쓴다. 옛 서버면 투표율로 견준다.
   const quorumMet =
     quorum === null ||
@@ -149,7 +156,7 @@ export function TallyPage({ id }: TallyPage.Props) {
   return (
     <>
       <AdminHeader
-        eyebrow={`${status?.title ?? '선거'} · 개표`}
+        eyebrow={`${status?.title ?? '선거'} 개표`}
         title={
           ended
             ? ended.title.replace('투표예요', '선거예요')
@@ -279,6 +286,33 @@ export function TallyPage({ id }: TallyPage.Props) {
               </Button>
             </div>
           </Card>
+
+          {openElectorate && closed && !ended && (
+            <Card tone="admin" as="section" className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SectionTitle>참여와 무효 처리</SectionTitle>
+                {summary.data?.atRisk != null && (
+                  <Pill tone={summary.data.atRisk ? 'warning' : 'positive'}>
+                    {summary.data.atRisk ? '결과가 바뀔 수 있는 범위' : '결과에 영향 없음'}
+                  </Pill>
+                )}
+              </div>
+              {summary.isPending && <Skeleton className="h-5 w-3/5" />}
+              {summary.isError && <Notice tone="negative">{errorMessage(summary.error)}</Notice>}
+              {summary.data && (
+                <ParticipantSummaryView
+                  summary={summary.data}
+                  contests={contests.map((c) => c.options.map((o) => o.label))}
+                />
+              )}
+              {!published && (
+                <span className="text-ink-2 text-[13px] leading-[18px]">
+                  참여자는 진행 현황의 참여자 목록에서 살펴보고 무효로 처리할 수 있어요. 결과를
+                  공표한 뒤에는 바꿀 수 없으니 공표하기 전에 마쳐 주세요.
+                </span>
+              )}
+            </Card>
+          )}
 
           {info?.election && tallied && info.election.contests.some(isRankedContest) && (
             <TieBreakCard id={id} election={info.election} published={published} />
@@ -425,7 +459,7 @@ export function TallyPage({ id }: TallyPage.Props) {
                 }
               />
               <StatTile
-                label="선거인"
+                label={openElectorate ? '전체 학생 수' : '선거인'}
                 value={electorate !== null ? `${formatNumber(electorate)}명` : '—'}
               />
             </div>

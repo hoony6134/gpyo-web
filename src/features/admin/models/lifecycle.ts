@@ -66,9 +66,14 @@ export type VoterRow = { studentId: string; name: string; category: string | nul
 /** 투표 시작 전에 선거인 명부에 할 수 있는 일 */
 export type ElectorateOp = 'ADD' | 'UPDATE' | 'REMOVE' | 'RETAKE' | 'CLEAR';
 
-/** 승인하는 사람이 보는 명부 변경 내용. EXCLUDE 는 확정 뒤 선거인 제외 */
+/**
+ * 승인하는 사람이 보는 명부 변경 내용. EXCLUDE 는 확정 뒤 선거인 제외,
+ * MARK_INVALID 와 MARK_VALID 는 명부 없는 선거의 참여자 무효 처리와 되돌리기다.
+ */
 export type ActionChange = {
-  op: ElectorateOp | 'EXCLUDE';
+  op: ElectorateOp | 'EXCLUDE' | 'MARK_INVALID' | 'MARK_VALID';
+  /** 무효 처리나 되돌리기의 대상 수 */
+  count?: number;
   studentId: string | null;
   name: string | null;
   category: string | null;
@@ -85,6 +90,10 @@ export type ActionResponse = {
   closesAt?: string;
   /** 명부 수정이 실행됐으면 바뀐 뒤의 선거인 수 */
   electorate?: number;
+  /** 참여자 무효 처리가 실행됐으면 바뀐 사람 수와 바뀐 뒤의 수 */
+  changed?: number;
+  invalid?: number;
+  valid?: number;
 };
 
 /** 선거인 명부 수정 요청. 확정한 선거에서는 사유가 꼭 있어야 한다. */
@@ -111,7 +120,7 @@ export type ElectorateList = {
   offset: number;
   limit: number;
   editable: boolean;
-  lockedReason: 'OPENED' | 'TOKENS_ISSUED' | null;
+  lockedReason: 'OPENED' | 'TOKENS_ISSUED' | 'OPEN_ELECTORATE' | null;
   /** 고칠 때 발의자 말고 필요한 승인 수 */
   requiredApprovals: number;
   groupVersionId: string | null;
@@ -142,6 +151,65 @@ export type ParticipationExport = {
 };
 
 export type ListQuery = { q?: string; offset?: number; limit?: number };
+
+// ── 명부 없는 선거의 참여자 ──
+
+export type ParticipantFilter = 'all' | 'valid' | 'invalid';
+export type ParticipantRow = {
+  /** 참여 기록의 id. 무효 처리를 요청할 때 쓴다 */
+  id: string;
+  studentId: string;
+  name: string;
+  invalid: boolean;
+  invalidReason: string | null;
+  invalidAt: string | null;
+};
+export type ParticipantCounts = {
+  /** 전체 학생 수 */
+  total: number;
+  participants: number;
+  invalid: number;
+  valid: number;
+};
+/** GET /elections/:id/participants */
+export type ParticipantPage = {
+  status: string;
+  basis: ParticipationBasis;
+  counts: ParticipantCounts;
+  filter: ParticipantFilter;
+  total: number;
+  offset: number;
+  limit: number;
+  accessUntil: string | null;
+  /** 지금 무효 처리를 할 수 있는지와, 못 한다면 그 이유의 코드 */
+  canMark: boolean;
+  markBlockedBy: string | null;
+  /** 무효 처리에 발의자 말고 필요한 승인 수 */
+  requiredApprovals: number;
+  rows: ParticipantRow[];
+};
+/** POST /elections/:id/participants/compare: 고른 명단에 없는 참여자 */
+export type ParticipantCompare = {
+  groupVersionId: string;
+  rosterLabel: string;
+  categoryFilter: string | null;
+  rosterMembers: number;
+  participants: number;
+  matched: number;
+  missing: number;
+  /** 명단에 없는 사람 가운데 이미 무효 처리한 수 */
+  alreadyInvalid: number;
+  /** 너무 많아서 앞부분만 돌려줬는지 */
+  truncated: boolean;
+  rows: Pick<ParticipantRow, 'id' | 'studentId' | 'name' | 'invalid'>[];
+};
+export type MarkParticipantsInput = {
+  entryIds: string[];
+  invalid: boolean;
+  reason?: string;
+  /** 명단과 대조해서 고른 것이면 그 명단 버전 */
+  groupVersionId?: string;
+};
 
 /** 실행을 요청할 행위와 그 입력 */
 export type ActionInput =
@@ -207,6 +275,17 @@ export const lifecycleApi = (api: ApiClient) => ({
     api.get<ParticipationPage>(`/elections/${enc(id)}/participation${queryOf(query)}`),
   exportParticipation: (id: string, filter: ParticipationFilter) =>
     api.post<ParticipationExport>(`/elections/${enc(id)}/participation/export`, { filter }),
+
+  // ── 명부 없는 선거의 참여자 ──
+  /** 참여자 목록. 볼 때마다 감사 기록에 남는다. */
+  participants: (id: string, query: ListQuery & { filter?: ParticipantFilter } = {}) =>
+    api.get<ParticipantPage>(`/elections/${enc(id)}/participants${queryOf(query)}`),
+  /** 고른 명단에 없는 참여자를 돌려준다. 아무것도 바꾸지 않는다. */
+  compareParticipants: (id: string, input: { groupVersionId: string; categoryFilter?: string }) =>
+    api.post<ParticipantCompare>(`/elections/${enc(id)}/participants/compare`, input),
+  /** 무효 처리와 되돌리기. 승인 규칙을 따른다. */
+  markParticipants: (id: string, input: MarkParticipantsInput) =>
+    api.post<ActionResponse>(`/elections/${enc(id)}/participants/mark`, input),
 
   /** 이 선거의 승인 요청: 대기 중인 것 전부와 최근에 끝난 것 */
   actions: (id: string) => api.get<PendingAction[]>(`/elections/${enc(id)}/actions`),

@@ -5,6 +5,7 @@ import {
   type ElectionResult,
   type ElectionSummary,
   type MyOpenBallot,
+  type ParticipantSummary,
   type Turnout,
 } from './types';
 
@@ -29,6 +30,11 @@ export const electionApi = (api: ApiClient) => ({
       `/elections/${enc(id)}/tally/release`,
     ),
   result: (id: string) => api.get<ElectionResult>(`/elections/${enc(id)}/result`),
+  /** 명부 없는 선거의 참여 수. 공표한 뒤에는 로그인 없이 열린다. */
+  participantSummary: (id: string) =>
+    api.get<ParticipantSummary>(`/elections/${enc(id)}/participants/summary`, {
+      auth: 'optional',
+    }),
 });
 
 export type ElectionApi = ReturnType<typeof electionApi>;

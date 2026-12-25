@@ -14,8 +14,10 @@ import { cn, formatDateTime, formatNumber, formatPct } from '@/common/utils';
 import {
   decisionView,
   decisionsOf,
+  electorateWord,
   endedNotice,
   isOpenBallot,
+  isOpenElectorate,
   lastExtension,
   isRankedContest,
   outcomeHeadline,
@@ -24,10 +26,11 @@ import {
   rankedReport,
   statusBadge,
   useElection,
+  useParticipantSummary,
   useResult,
 } from '@/features/election/viewmodels';
 
-import { BoardCheckPanel, QueryState, RankedResult } from '../components';
+import { BoardCheckPanel, ParticipantSummaryView, QueryState, RankedResult } from '../components';
 
 const pctOf = (n: number, total: number) => (total > 0 ? (n / total) * 100 : 0);
 
@@ -36,6 +39,9 @@ export function ResultPage({ id }: ResultPage.Props) {
   const resultQuery = useResult(id);
   const detail = electionQuery.data;
   const result = resultQuery.data;
+  // 명부 없는 선거: 참여, 무효 처리, 유효 참여 수를 따로 받아 보여 준다. 이름은 오지 않는다.
+  const openElectorate = isOpenElectorate(detail);
+  const summary = useParticipantSummary(id, openElectorate && !!result).data;
 
   if (!detail)
     return (
@@ -102,17 +108,24 @@ export function ResultPage({ id }: ResultPage.Props) {
           {result.endedAt && (
             <InfoRow label="처리한 시각">{formatDateTime(result.endedAt)}</InfoRow>
           )}
-          {result.electorate !== null && (
-            <InfoRow label="선거인">{formatNumber(result.electorate)}명</InfoRow>
+          {result.electorate !== null && !summary && (
+            <InfoRow label={electorateWord(detail)}>{formatNumber(result.electorate)}명</InfoRow>
           )}
-          {result.issued !== null && result.electorate !== null && (
+          {result.issued !== null && result.electorate !== null && !summary && (
             <InfoRow label="투표율">
               {formatPct(pct ?? pctOf(result.issued, result.electorate))} (
               {formatNumber(result.issued)}명 참여)
             </InfoRow>
           )}
-          {quorum !== null && <InfoRow label="개표 기준">투표율 {formatPct(quorum)} 이상</InfoRow>}
+          {quorum !== null && !summary && (
+            <InfoRow label="개표 기준">투표율 {formatPct(quorum)} 이상</InfoRow>
+          )}
         </Card>
+        {summary && (
+          <Card className="mt-3">
+            <ParticipantSummaryView summary={summary} contests={contests.map((c) => c.options)} />
+          </Card>
+        )}
         {extensionNote}
       </VoterShell>
     );
@@ -126,7 +139,9 @@ export function ResultPage({ id }: ResultPage.Props) {
   const ballots = result.ballots ?? 0;
   const electorate = result.electorate ?? 0;
   const issued = result.issued ?? 0;
-  const turnoutPct = pctOf(ballots, electorate);
+  // 명부 없는 선거의 투표율과 개표 기준은 서버가 유효 참여 수로 계산한 값을 쓴다
+  const turnoutPct = summary ? summary.pct : pctOf(ballots, electorate);
+  const quorumMet = summary?.quorumMet ?? (quorum !== null && turnoutPct >= quorum);
   const errorPct = pctOf(Math.abs(issued - ballots), issued);
   const limit = detail.rules?.errorLimitPct;
 
@@ -188,7 +203,7 @@ export function ResultPage({ id }: ResultPage.Props) {
                   >
                     <span className="min-w-0">{option}</span>
                     <span className="shrink-0">
-                      {formatNumber(n)}표 · {formatPct(pctOf(n, total))}
+                      {formatNumber(n)}표 ({formatPct(pctOf(n, total))})
                     </span>
                   </div>
                   <ProgressBar
@@ -206,12 +221,12 @@ export function ResultPage({ id }: ResultPage.Props) {
 
       <div className="mt-3 grid grid-cols-3 gap-2.5">
         <Stat label="투표율" value={formatPct(turnoutPct)}>
-          {formatNumber(ballots)} / {formatNumber(electorate)}명
+          {formatNumber(summary ? summary.valid : ballots)} / {formatNumber(electorate)}명
         </Stat>
         <Stat
           label="개표 기준"
-          value={quorum === null ? '없음' : turnoutPct >= quorum ? '충족' : '미달'}
-          tone={quorum === null ? undefined : turnoutPct >= quorum ? 'positive' : 'warning'}
+          value={quorum === null ? '없음' : quorumMet ? '충족' : '미달'}
+          tone={quorum === null ? undefined : quorumMet ? 'positive' : 'warning'}
         >
           {quorum === null ? '—' : `${formatPct(quorum)} 이상`}
         </Stat>
@@ -224,8 +239,13 @@ export function ResultPage({ id }: ResultPage.Props) {
         <InfoRow label={open ? '투표한 사람 / 센 표' : '투표권 발급 / 제출된 표'}>
           {formatNumber(issued)} / {formatNumber(ballots)}
         </InfoRow>
-        <InfoRow label="선거인">{formatNumber(electorate)}명</InfoRow>
+        {!summary && <InfoRow label={electorateWord(detail)}>{formatNumber(electorate)}명</InfoRow>}
       </Card>
+      {summary && (
+        <Card className="mt-3">
+          <ParticipantSummaryView summary={summary} contests={contests.map((c) => c.options)} />
+        </Card>
+      )}
       {extensionNote}
 
       {open ? (

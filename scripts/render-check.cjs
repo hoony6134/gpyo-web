@@ -491,6 +491,28 @@ async function fakeBackends() {
       })),
     },
   );
+  // 명부 없는 선거: 로그인한 사람은 누구나 참여했고, 분모는 관리자가 적은 전체 학생 수다.
+  // 개표까지 끝났고, 공표하기 전에 참여자를 살펴 무효로 처리한다.
+  await make(
+    'e-petition',
+    '학생회칙 전부개정안 학생 총투표',
+    'TALLIED',
+    iso(-80),
+    iso(-8),
+    ['찬성', '반대', '기권'],
+    {
+      ballotType: 'OPEN',
+      contestType: 'YES_NO',
+      winRule: motion,
+      question: '학생회칙 전부개정안에 찬성하시나요?',
+      electorateMode: 'OPEN',
+      electorate: 1820,
+      electorateNote: '2027년 1학기 학사 통계의 재학생 수',
+      votedBase: 1230,
+      turnoutVisibility: 'NONE',
+      openCounts: [620, 580, 30],
+    },
+  );
   // 개표 기준에 못 미친 선거: 한 번 연장했고 아직 투표 중인 것, 마감하고 기준에 못 미친 것
   const shortRules = {
     ...rules,
@@ -543,6 +565,29 @@ async function fakeBackends() {
     tieBreak: c.tieBreak,
   });
   const voted = (e) => e.votedBase + e.issued.size + e.openBallots.size;
+  // 명부 없는 선거의 참여자. 무효로 처리해도 표는 그대로이고 유효 참여 수에서만 빠진다.
+  const participantsOf = (e) => {
+    e.participants ??= Array.from({ length: e.votedBase }, (_, i) => ({
+      id: `${e.id}-p${i}`,
+      studentId: String(20225001 + i * 7),
+      name:
+        ['강', '남', '도', '모', '선', '윤', '정'][i % 7] + ['하람', '은결', '새봄', '한별'][i % 4],
+      invalid: false,
+      invalidReason: null,
+      invalidAt: null,
+    }));
+    return e.participants;
+  };
+  const invalidOf = (e) =>
+    e.electorateMode === 'OPEN' ? participantsOf(e).filter((x) => x.invalid).length : 0;
+  const openFields = (e) =>
+    e.electorateMode === 'OPEN'
+      ? {
+          electorateMode: 'OPEN',
+          electorateTotal: e.electorate,
+          electorateNote: e.electorateNote ?? null,
+        }
+      : { electorateMode: 'ROSTER' };
   // 선거를 연 단체. 대부분 확인된 단체이고, 하나는 확인 전이다.
   const orgOf = (e) =>
     e.id === 'e-wing'
@@ -560,6 +605,7 @@ async function fakeBackends() {
     tokenIssuedAt:
       e.issued.has(SESSION.token) || e.openBallots.has(SESSION.user.id) ? NOW.toISOString() : null,
     ballotType: e.ballotType,
+    electorateMode: e.electorateMode ?? 'ROSTER',
     trustee: e.trusteeIndex !== null,
     canManage: e.canManage,
   });
@@ -1073,7 +1119,8 @@ async function fakeBackends() {
   const permsOf = () => access.electionPerms ?? ORG_ADMIN_PERMS;
   const forbidden = [403, { code: 'FORBIDDEN', message: '이 작업을 할 권한이 없습니다.' }];
   const quorumOf = (e) => (e.rules.quorum?.enabled ? e.rules.quorum.turnoutPct : null);
-  const pctOf = (e) => (e.electorate ? Math.round((voted(e) / e.electorate) * 1000) / 10 : 0);
+  const pctOf = (e) =>
+    e.electorate ? Math.round(((voted(e) - invalidOf(e)) / e.electorate) * 1000) / 10 : 0;
   const quorumMetOf = (e) => (quorumOf(e) === null ? null : pctOf(e) >= quorumOf(e));
   /** 문항의 유형. 순위 선택 선거는 문항마다 적어 두고(types), 나머지는 선거에 하나다 */
   const typeOf = (e, k) => e.types?.[k] ?? e.contestType;
@@ -1556,6 +1603,163 @@ async function fakeBackends() {
         },
       ];
     }
+    // 명부 없는 선거의 참여자 (gpyo-api 의 src/elections/participants.*)
+    if (sub.startsWith('participants')) {
+      if (e.electorateMode !== 'OPEN')
+        return [409, { code: 'NOT_OPEN_ELECTORATE', message: '선거인 명부로 하는 선거입니다.' }];
+      const all = participantsOf(e);
+      const counts = () => ({
+        total: e.electorate,
+        participants: all.length,
+        invalid: invalidOf(e),
+        valid: all.length - invalidOf(e),
+      });
+      if (sub === 'participants/summary' && get) {
+        const c = counts();
+        const quorum = quorumOf(e);
+        const quorumNeeded = quorum === null ? null : Math.ceil((e.electorate * quorum) / 100);
+        const tallied = ['TALLIED', 'PUBLISHED'].includes(e.status);
+        const contests = !tallied
+          ? null
+          : countsOf(e).map((row, k) => {
+              const now = decide(e, row);
+              const sorted = [...row.slice(0, 2)].sort((a, b) => b - a);
+              const margin = sorted[0] - sorted[1];
+              // 가장 불리한 가정: 무효 처리한 사람의 표가 모두 지금 결과를 만든 쪽에 있었다
+              const side = now.result === 'PASSED' ? 0 : 1;
+              const worst = [...row];
+              worst[side] = Math.max(0, worst[side] - c.invalid);
+              const then = decide(e, worst);
+              return {
+                title: e.election.contests[k].title,
+                margin,
+                atRisk: c.invalid > 0 && c.invalid >= margin,
+                holds: then.result === now.result && then.winner === now.winner,
+                worstCase: {
+                  result: then.result,
+                  winner: then.winner,
+                  votes: then.votes,
+                  needed: then.needed,
+                },
+              };
+            });
+        return [
+          200,
+          {
+            electorateMode: 'OPEN',
+            status: e.status,
+            ballotType: e.ballotType,
+            total: c.total,
+            note: e.electorateNote ?? null,
+            participants: c.participants,
+            invalid: c.invalid,
+            valid: c.valid,
+            pct: pctOf(e),
+            quorumPct: quorum,
+            quorumMet: quorum === null ? null : c.valid >= quorumNeeded,
+            quorumNeeded,
+            rosterHash: 'cd'.repeat(32),
+            participantsHash: 'ef'.repeat(32),
+            contests,
+            atRisk: contests ? contests.some((x) => x.atRisk) : null,
+          },
+        ];
+      }
+      if (!has('electorate.participation')) return forbidden;
+      const markBlockedBy =
+        e.status === 'PUBLISHED'
+          ? 'ALREADY_PUBLISHED'
+          : ['CLOSED', 'TALLIED'].includes(e.status)
+            ? null
+            : 'ELECTION_NOT_CLOSED';
+      if (sub === 'participants' && get) {
+        const filter = query.get('filter') ?? 'all';
+        const { offset, limit } = pageOf(query);
+        const rows = all.filter(
+          (x) =>
+            (filter === 'all' || x.invalid === (filter === 'invalid')) &&
+            matches(x, query.get('q')),
+        );
+        record('participants.view', 'ELECTION', e.id, { filter, count: rows.length });
+        return [
+          200,
+          {
+            status: e.status,
+            basis: e.ballotType === 'OPEN' ? 'BALLOT_CAST' : 'TOKEN_ISSUED',
+            counts: counts(),
+            filter,
+            total: rows.length,
+            offset,
+            limit,
+            accessUntil: null,
+            canMark: markBlockedBy === null && has('eligibility.review'),
+            markBlockedBy: markBlockedBy ?? (has('eligibility.review') ? null : 'FORBIDDEN'),
+            requiredApprovals: needOf(e, 'ROSTER_CHANGE_AFTER_FREEZE'),
+            rows: rows.slice(offset, offset + limit),
+          },
+        ];
+      }
+      if (sub === 'participants/compare' && post) {
+        // 고른 명단에 없는 참여자: 서른 명에 한 명꼴로 없다고 친다
+        const missing = all.filter((_, i) => i % 30 === 7);
+        record('participants.compare', 'ELECTION', e.id, {
+          groupVersionId: body.groupVersionId,
+          missing: missing.length,
+        });
+        return [
+          200,
+          {
+            groupVersionId: body.groupVersionId,
+            rosterLabel: `전체 학부생 v${String(body.groupVersionId).replace('gv', '')}`,
+            categoryFilter: null,
+            rosterMembers: 1274,
+            participants: all.length,
+            matched: all.length - missing.length,
+            missing: missing.length,
+            alreadyInvalid: missing.filter((x) => x.invalid).length,
+            truncated: false,
+            rows: missing.map(({ id, studentId, name, invalid }) => ({
+              id,
+              studentId,
+              name,
+              invalid,
+            })),
+          },
+        ];
+      }
+      if (sub === 'participants/mark' && post) {
+        if (markBlockedBy)
+          return [409, { code: markBlockedBy, message: '지금은 바꿀 수 없습니다.' }];
+        if (body.invalid && !String(body.reason ?? '').trim())
+          return [400, { code: 'REASON_REQUIRED', message: '사유를 적어 주세요.' }];
+        const ids = new Set(body.entryIds);
+        const targets = all.filter((x) => ids.has(x.id) && x.invalid !== body.invalid);
+        for (const x of targets)
+          Object.assign(x, {
+            invalid: body.invalid,
+            invalidReason: body.invalid ? body.reason : null,
+            invalidAt: body.invalid ? NOW.toISOString() : null,
+          });
+        // 감사 기록에는 참여 기록의 id 와 수만 남긴다
+        record(
+          body.invalid ? 'participants.mark_invalid' : 'participants.mark_valid',
+          'ELECTION',
+          e.id,
+          { entryIds: targets.map((x) => x.id), count: targets.length },
+        );
+        return [
+          201,
+          {
+            id: e.id,
+            status: e.status,
+            action: null,
+            changed: targets.length,
+            ...(({ participants, invalid, valid }) => ({ participants, invalid, valid }))(counts()),
+          },
+        ];
+      }
+      return notFound;
+    }
     if (sub === 'open-ballot/me' && get) {
       const choices = e.openBallots.get(SESSION.user.id) ?? null;
       return [200, { choices, castAt: choices ? NOW.toISOString() : null }];
@@ -1956,6 +2160,7 @@ async function fakeBackends() {
             turnoutVisibility: e.turnoutVisibility,
             turnoutRefreshMin: 10,
             ballotType: e.ballotType,
+            ...openFields(e),
             extensions: e.extensions,
             endedAt: e.endedAt,
             endedReason: e.endedReason,
@@ -2017,6 +2222,10 @@ async function fakeBackends() {
             rosterHash: draft ? null : 'ab'.repeat(32),
             electorate: draft ? null : e.electorate,
             issued: draft ? null : voted(e),
+            ...openFields(e),
+            ...(e.electorateMode === 'OPEN' && !draft
+              ? { invalid: invalidOf(e), valid: voted(e) - invalidOf(e) }
+              : {}),
             ...(e.electorateEmpty ? { electorateEmpty: true } : {}),
             boxBallots: open ? null : ballots,
             ballots,
@@ -3132,7 +3341,7 @@ async function fakeBackends() {
     const sc40 = backends.sc40;
     const boardBefore = sc40.board.entries.length;
     await go(page, '/elections/e-sc40');
-    await page.getByText('비밀투표 · 순위 선택').waitFor();
+    await page.getByText('비밀투표, 순위 선택').waitFor();
     await checkMaterialLinks(page, `ranked-${label}-01-detail`, 4);
     await shot(page, `ranked-${label}-01-detail`);
     await page.getByRole('button', { name: '투표하기' }).click();
@@ -3214,7 +3423,7 @@ async function fakeBackends() {
     await shot(page, `ranked-${label}-08b-result-tuples`);
     await page.getByRole('button', { name: '결과 직접 검증하기' }).click();
     await page.getByText('다시 집계한 결과가 발표와 같아요').waitFor({ timeout: 120000 });
-    await page.getByText('1순위 기준 김하늘 4 · 박바다 3 · 이산들 3 · 최구름 1').waitFor();
+    await page.getByText('1순위 기준 김하늘 4, 박바다 3, 이산들 3, 최구름 1').waitFor();
     await shot(page, `ranked-${label}-08c-result-verified`);
     // 게시판은 다섯 건씩 세 쪽으로 나눠 받는다
     const pages = backends.log
@@ -3389,8 +3598,9 @@ async function fakeBackends() {
     await page.getByText('탈락할 후보를 정해 주세요').waitFor();
     await page.getByText('동률이라 선거관리 기구의 결정이 필요해요').waitFor();
     await shot(page, `admin-${label}-05b-tally-ranked-tie`);
-    page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: '박바다 탈락' }).click();
+    await page.getByRole('dialog').getByText('박바다 후보를 탈락으로 정할까요?').waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: '탈락으로 정하기' }).click();
     await page.getByText('김하늘 당선').waitFor();
     await page.getByText('선거관리 기구가 정한 순서대로 탈락시켰어요').waitFor();
     if (await page.getByText('탈락할 후보를 정해 주세요').count())
@@ -3461,6 +3671,11 @@ async function fakeBackends() {
       const wing = backends.elections.get('e-wing');
       const roster = section('선거인 명부');
       await roster.getByRole('button', { name: '선거인 추가' }).waitFor();
+      // 명부는 접혀 있다가 누르면 펴진다
+      if (await roster.getByLabel('선거인 찾기').count())
+        problems.push('[electorate] 누르기 전에 명부가 펴져 있어요');
+      await roster.getByRole('button', { name: '명부 보기' }).click();
+      await roster.getByLabel('선거인 찾기').waitFor();
       if (await roster.getByText('20245002').count())
         problems.push('[electorate] 학번이 가려지지 않았어요');
       if (wide) {
@@ -3681,6 +3896,103 @@ async function fakeBackends() {
         problems.push('[tally] 공표가 서버에 들어가지 않았어요');
       backends.elections.get('e-open-done').status = 'TALLIED';
     }
+    // ── 명부 없는 선거: 새 선거의 설정, 참여자 살펴보기와 무효 처리, 개표와 결과 ──
+    {
+      const petition = backends.elections.get('e-petition');
+      await go(page, '/admin/elections/new');
+      await page.getByText('투표 규칙을 정해 주세요').waitFor();
+      await page.getByRole('radio', { name: '로그인한 모든 사용자' }).click();
+      await page.getByText('학번이 인증된 학부생 계정만 로그인할 수 있어요.').first().waitFor();
+      if (await page.getByLabel('명단 버전').count())
+        problems.push('[open-electorate] 명부 없는 선거인데 명단을 고르게 해요');
+      await page.getByLabel('선거 이름').fill('학생회칙 전부개정안 학생 총투표');
+      await page.getByRole('button', { name: '초안 만들기' }).click();
+      await page
+        .getByText(/전체 학생 수를/)
+        .first()
+        .waitFor();
+      await page.getByLabel('전체 학생 수', { exact: true }).fill('1820');
+      await page.getByLabel('전체 학생 수의 출처').fill('2027년 1학기 학사 통계의 재학생 수');
+      await page.getByLabel('전체 학생 수', { exact: true }).scrollIntoViewIfNeeded();
+      await shot(page, `admin-${label}-05ax-open-electorate-form`);
+
+      // 진행 현황: 선거인 명부와 수동 승인 대신 참여자가 보인다
+      const viewsBefore = backends.log.filter((c) =>
+        /^\/v1\/elections\/e-petition\/participants(\?|$)/.test(c.path),
+      ).length;
+      await go(page, '/admin/elections/e-petition');
+      const people = section('참여자');
+      await people.getByRole('button', { name: '참여자 보기' }).waitFor();
+      for (const hidden of ['선거인 명부', '수동 승인', '참여 현황'])
+        if (await page.getByRole('heading', { name: hidden, exact: true }).count())
+          problems.push(`[open-electorate] 명부 없는 선거인데 "${hidden}"이 보여요`);
+      if (
+        backends.log.filter((c) => /^\/v1\/elections\/e-petition\/participants(\?|$)/.test(c.path))
+          .length !== viewsBefore
+      )
+        problems.push('[open-electorate] 누르기 전에 참여자를 불러왔어요');
+      await people.getByRole('button', { name: '참여자 보기' }).click();
+      await people.getByText('1,230명', { exact: true }).first().waitFor();
+      if (await people.getByText(/^2022\d{4}$/).count())
+        problems.push('[open-electorate] 참여자의 학번이 가려지지 않았어요');
+      if (wide) {
+        // 한 사람씩 골라 무효로 처리한다. 이유가 없으면 처리할 수 없다.
+        const before = petition.participants.filter((x) => x.invalid).length;
+        const first = petition.participants.filter((x) => !x.invalid).slice(0, 2);
+        for (const x of first) await people.getByLabel(`${x.name} 고르기`).first().check();
+        await people.getByRole('button', { name: /^고른 2명 무효 처리$/ }).click();
+        const submit = people.getByRole('button', { name: '무효 처리', exact: true });
+        if (!(await submit.isDisabled()))
+          problems.push('[open-electorate] 이유 없이 무효로 처리할 수 있어요');
+        await people.getByLabel('무효로 처리하는 이유').fill('휴학 중인 것으로 확인했어요.');
+        await shot(page, `admin-${label}-05bx-participants-marking`);
+        await submit.click();
+        await dialog.getByText(/유효 참여 수에서 빠져요/).waitFor();
+        await dialog.getByRole('button', { name: '무효 처리' }).click();
+        await people.getByText(/2명을 바꿨어요/).waitFor();
+        if (petition.participants.filter((x) => x.invalid).length !== before + 2)
+          problems.push('[open-electorate] 무효 처리가 서버에 들어가지 않았어요');
+        await shot(page, `admin-${label}-05cx-participants-marked`);
+      } else {
+        // 명단과 대조해서 명단에 없는 사람을 한꺼번에 무효로 처리한다
+        await people.getByRole('button', { name: '명단과 대조하기' }).click();
+        await people.getByLabel('대조할 명단').selectOption('gv3');
+        await people.getByRole('button', { name: '대조하기', exact: true }).click();
+        await people.getByText(/없는 사람은 41명이에요/).waitFor();
+        await people.getByLabel('무효로 처리하는 이유').fill('재학생 명단에 없어요.');
+        await shot(page, `admin-${label}-05bx-participants-compare`);
+        await people.getByRole('button', { name: /^명단에 없는 \d+명 무효 처리$/ }).click();
+        await dialog.getByRole('button', { name: '무효 처리' }).click();
+        await people.getByText(/명을 바꿨어요/).waitFor();
+        const marks = backends.access.audit.filter((a) => a.action === 'participants.mark_invalid');
+        const detail = JSON.stringify(marks[marks.length - 1]?.detail ?? null);
+        if (/재학생|20\d{6}/.test(detail))
+          problems.push(`[open-electorate] 감사 기록에 사유나 학번이 들어갔어요: ${detail}`);
+        await people.getByRole('radio', { name: '무효 처리' }).click();
+        await people.getByText('재학생 명단에 없어요.').first().waitFor();
+        await shot(page, `admin-${label}-05cx-participants-marked`);
+      }
+      // 개표 화면: 무효 처리한 사람의 표가 결과를 바꿀 수 있는 범위인지 알린다
+      await go(page, '/admin/elections/e-petition/tally');
+      const impact = section('참여와 무효 처리');
+      await impact.getByText('유효 참여', { exact: true }).waitFor();
+      if (wide) await impact.getByText(/가장 불리하게 가정해도 결과는 바뀌지 않아요/).waitFor();
+      else await impact.getByText(/결과를 바꿀 수 있는 범위예요/).waitFor();
+      await shot(page, `admin-${label}-05dx-tally-open-electorate`);
+      // 공표한 결과: 숫자만 보이고 이름은 없다
+      petition.status = 'PUBLISHED';
+      await go(page, '/elections/e-petition/result');
+      await page.getByText('무효 처리', { exact: true }).waitFor();
+      await page.getByText('전체 학생', { exact: true }).waitFor();
+      if (!wide) await page.getByText(/결과를 바꿀 수 있는 범위예요/).waitFor();
+      if (await page.getByText(petition.participants[7].name).count())
+        problems.push('[open-electorate] 공개 결과에 참여자 이름이 보여요');
+      await shot(page, `admin-${label}-05ex-result-open-electorate`);
+      await go(page, '/elections/e-petition');
+      await page.getByText('로그인한 모든 사용자').first().waitFor();
+      await shot(page, `admin-${label}-05fx-detail-open-electorate`);
+      petition.status = 'TALLIED';
+    }
     // 공표한 비밀투표의 개표 기록과 취소한 선거
     await go(page, '/admin/elections/e-c15/tally');
     await page.getByRole('heading', { name: '결과를 공표했어요' }).waitFor();
@@ -3773,8 +4085,13 @@ async function fakeBackends() {
       const revoke = page.getByRole('button', { name: '도라지 선거 관리자 회수' });
       await revoke.waitFor();
       await shot(page, `admin-${label}-07c-access-granted`);
-      page.once('dialog', (d) => d.accept());
       await revoke.click();
+      await page
+        .getByRole('dialog')
+        .getByText('도라지님의 선거 관리자 권한을 회수할까요?')
+        .waitFor();
+      await shot(page, `admin-${label}-07c2-access-revoke-confirm`, { full: false });
+      await page.getByRole('dialog').getByRole('button', { name: '회수하기' }).click();
       await revoke.waitFor({ state: 'detached' });
       const calls = backends.log.filter((c) => c.to === 'api' && c.path.startsWith('/v1/grants'));
       if (calls[calls.length - 1]?.method !== 'GET' || !calls.some((c) => c.method === 'DELETE'))
@@ -3797,8 +4114,9 @@ async function fakeBackends() {
       await page.getByText('나목련 님을 단체 관리자로 더했어요.').waitFor();
       const revoke = page.getByRole('button', { name: '하우스연합회 관리자 나목련 권한 회수' });
       await revoke.waitFor();
-      page.once('dialog', (d) => d.accept());
       await revoke.click();
+      await page.getByRole('dialog').getByText('나목련 님의 관리자 권한을 회수할까요?').waitFor();
+      await page.getByRole('dialog').getByRole('button', { name: '회수하기' }).click();
       await revoke.waitFor({ state: 'detached' });
       // 확인된 단체가 이름을 바꾸면 표시가 떨어진다고 미리 알려 준다
       await page.getByRole('button', { name: '하우스연합회 이름 바꾸기' }).click();
@@ -3808,8 +4126,10 @@ async function fakeBackends() {
       await newName.fill('하우스 연합회');
       await page.getByText(/이름을 바꾸면 확인 표시가 떨어져요/).waitFor();
       await shot(page, `admin-${label}-08b-orgs-rename`);
-      page.once('dialog', (d) => d.accept());
       await page.getByRole('button', { name: '이름 저장' }).click();
+      await page.getByRole('dialog').getByText('단체 이름을 바꿀까요?').waitFor();
+      await shot(page, `admin-${label}-08c-orgs-rename-confirm`, { full: false });
+      await page.getByRole('dialog').getByRole('button', { name: '이름 바꾸기' }).click();
       await page.getByRole('button', { name: '하우스 연합회 이름 바꾸기' }).waitFor();
       const renamed = backends.access.orgs.find((o) => o.id === 'org1');
       if (renamed.name !== '하우스 연합회' || renamed.verified)

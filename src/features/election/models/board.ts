@@ -50,7 +50,7 @@ export function checkBoard(board: BoardJson, expect: BoardExpectation): BoardRep
         throw new Error('공표된 게시판 끝 값과 내려받은 게시판의 끝 값이 달라요.');
       if (!(counted <= r.issued && r.issued <= r.electorate))
         throw new Error(
-          `표 수가 맞지 않아요. 표 ${counted} · 발급 ${r.issued} · 선거인 ${r.electorate}`,
+          `표 수가 맞지 않아요. 표 ${counted}, 발급 ${r.issued}, 선거인 ${r.electorate}`,
         );
     }
     return {

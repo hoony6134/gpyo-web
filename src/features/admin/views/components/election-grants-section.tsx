@@ -19,6 +19,7 @@ import {
   electionRoleDoes,
   electionRoleLabel,
   permissionLabel,
+  revokeBlockedHint,
   shortId,
   useElectionGrants,
   useGiveElectionGrant,
@@ -54,7 +55,7 @@ export function ElectionGrantsSection({ id }: { id: string }) {
         <SectionTitle>이 선거의 권한</SectionTitle>
         <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
           이 선거에만 통하는 역할이에요. 단체 관리자처럼 단체 전체에 걸린 권한은 여기에 나오지 않고,
-          권한 메뉴에서 볼 수 있어요.
+          권한과 감사 로그 메뉴에서 볼 수 있어요.
         </p>
       </div>
 
@@ -88,13 +89,18 @@ export function ElectionGrantsSection({ id }: { id: string }) {
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={revoke.isPending}
+                  disabled={revoke.isPending || !!g.revokeBlockedBy}
                   aria-label={`${nameOf(g)} ${whatOf(g)} 회수`}
                   onClick={() => setAsking(g)}
                 >
                   회수
                 </Button>
               </div>
+              {g.revokeBlockedBy && (
+                <span className="text-ink-2 w-full text-[13px] leading-[18px]">
+                  {revokeBlockedHint(g.revokeBlockedBy)}
+                </span>
+              )}
             </li>
           ))}
         </ul>

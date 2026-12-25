@@ -6,9 +6,11 @@ import {
   type ElectionForm,
   type MaterialDraft,
   APPROVAL_GROUPS,
+  approvalGroupsFor,
   approvalRulesOf,
   candidatesOf,
   defaultElectionForm,
+  electorateTotalOf,
   formFromStatus,
   materialDraftsOf,
   materialIssue,
@@ -498,5 +500,110 @@ describe('투표율 마일스톤 입력', () => {
       '마일스톤은 5개까지 둘 수 있어요.',
     ]);
     expect(validateElectionForm({ ...base(), milestones: six.slice(0, 5) })).toEqual([]);
+  });
+});
+
+describe('명부 없는 선거', () => {
+  const open = () => ({
+    ...filled(),
+    groupVersionId: '',
+    electorateMode: 'OPEN' as const,
+    electorateTotal: '1,820',
+    electorateNote: '2027년 1학기 학사 통계',
+  });
+
+  it('기본은 선거인 명부로 하는 선거이고, 명단과 분류를 보낸다', () => {
+    expect(defaultElectionForm().electorateMode).toBe('ROSTER');
+    const input = toCreateInput({ ...filled(), categoryFilter: ' G ' });
+    expect(input.electorateMode).toBe('ROSTER');
+    expect(input.groupVersionId).toBe('gv1');
+    expect(input.categoryFilter).toBe('G');
+    expect(input.electorateTotal).toBeUndefined();
+  });
+
+  it('전체 학생 수와 출처를 보내고, 명단은 보내지 않는다', () => {
+    const input = toCreateInput({ ...open(), groupVersionId: 'gv1', categoryFilter: 'G' });
+    expect(input.electorateMode).toBe('OPEN');
+    expect(input.electorateTotal).toBe(1820);
+    expect(input.electorateNote).toBe('2027년 1학기 학사 통계');
+    expect(input.groupVersionId ?? null).toBeNull();
+    expect(input.categoryFilter ?? null).toBeNull();
+  });
+
+  it('전체 학생 수는 1 이상의 정수만 받는다', () => {
+    const of = (electorateTotal: string) => electorateTotalOf({ electorateTotal });
+    expect(of('1820')).toBe(1820);
+    expect(of(' 1,820 ')).toBe(1820);
+    expect(of('1')).toBe(1);
+    expect(of('0')).toBeNull();
+    expect(of('')).toBeNull();
+    expect(of('18.5')).toBeNull();
+    expect(of('-3')).toBeNull();
+    expect(of('천팔백')).toBeNull();
+  });
+
+  it('전체 학생 수나 출처가 없으면 저장을 막고, 명단은 고르지 않아도 된다', () => {
+    expect(validateElectionForm(open())).toEqual([]);
+    expect(validateElectionForm({ ...open(), electorateTotal: '' })).toHaveLength(1);
+    expect(validateElectionForm({ ...open(), electorateNote: '  ' })).toHaveLength(1);
+    expect(validateElectionForm({ ...filled(), groupVersionId: '' }).length).toBeGreaterThan(0);
+  });
+
+  it('수동 승인 묶음은 숨기고, 명부 변경은 참여자 무효 처리로 부른다', () => {
+    const roster = approvalGroupsFor('ROSTER');
+    const openGroups = approvalGroupsFor('OPEN');
+    expect(roster.map((g) => g.key)).toEqual(APPROVAL_GROUPS.map((g) => g.key));
+    expect(openGroups.map((g) => g.key)).not.toContain('manual');
+    expect(openGroups.find((g) => g.key === 'roster')?.label).toBe(
+      '참여자를 무효로 처리하거나 되돌리기',
+    );
+    expect(openGroups.find((g) => g.key === 'voters')?.label).toBe('참여자 목록 보기');
+    expect(roster.find((g) => g.key === 'voters')?.label).toBe('누가 아직 투표하지 않았는지 보기');
+  });
+
+  it('저장해 둔 초안의 방식과 전체 학생 수를 다시 채운다', () => {
+    const form = formFromStatus({
+      ...({} as AdminStatus),
+      title: '학생 총투표',
+      opensAt: '2027-03-02T00:00:00.000Z',
+      closesAt: '2027-03-05T09:00:00.000Z',
+      contests: [
+        { title: '안건', type: 'YES_NO', options: [{ label: '찬성' }, { label: '반대' }] },
+      ],
+      rules: {},
+      electorateMode: 'OPEN',
+      electorateTotal: 1820,
+      electorateNote: '학사 통계',
+    } as AdminStatus);
+    expect(form.electorateMode).toBe('OPEN');
+    expect(form.electorateTotal).toBe('1820');
+    expect(form.electorateNote).toBe('학사 통계');
+  });
+});
+
+describe('한 번에 연장할 수 있는 시간', () => {
+  it('켜면 분으로 바꿔 보내고, 끄면 보내지 않는다', () => {
+    const on = toCreateInput({
+      ...filled(),
+      extensionEnabled: true,
+      extensionLimitEnabled: true,
+      extensionHours: 48,
+    });
+    expect(on.rules.extension.maxMinutes).toBe(2880);
+    const off = toCreateInput({ ...filled(), extensionEnabled: true });
+    expect(off.rules.extension.maxMinutes).toBeUndefined();
+  });
+
+  it('1시간보다 짧거나 상한을 넘으면 저장을 막는다', () => {
+    const of = (extensionHours: number) =>
+      validateElectionForm({
+        ...filled(),
+        extensionEnabled: true,
+        extensionLimitEnabled: true,
+        extensionHours,
+      });
+    expect(of(24)).toEqual([]);
+    expect(of(0)).toHaveLength(1);
+    expect(of(721)).toHaveLength(1);
   });
 });

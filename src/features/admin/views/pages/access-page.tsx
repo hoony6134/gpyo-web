@@ -6,6 +6,7 @@ import {
   AdminHeader,
   Button,
   Card,
+  ConfirmDialog,
   Notice,
   Pill,
   SectionTitle,
@@ -27,6 +28,7 @@ import {
   auditDetailText,
   isDenied,
   permissionLabel,
+  revokeBlockedHint,
   scopeChoices,
   shortId,
   useAuditCheck,
@@ -165,13 +167,10 @@ function GrantTable({
   error: unknown;
 }) {
   const revoke = useRevokeGrant();
-  const ask = (g: GrantItem) => {
-    const who = g.userId === userId ? '내' : `${g.user?.name ?? '이 사람'}님의`;
-    const what = g.role ? roleName(g.role) : permissionLabel(g.permission ?? '');
-    const warn =
-      g.userId === userId ? '\n회수하면 이 화면에서 더는 권한을 관리할 수 없을 수 있어요.' : '';
-    if (window.confirm(`${who} ${what} 권한을 회수할까요?${warn}`)) revoke.mutate(g.id);
-  };
+  const [asking, setAsking] = useState<GrantItem | null>(null);
+  const whatOf = (g: GrantItem) =>
+    g.role ? roleName(g.role) : permissionLabel(g.permission ?? '');
+  const whoOf = (g: GrantItem) => (g.userId === userId ? '내' : `${g.user?.name ?? '이 사람'}님의`);
   return (
     <>
       {revoke.isError && <Notice tone="negative">{accessErrorMessage(revoke.error)}</Notice>}
@@ -218,16 +217,36 @@ function GrantTable({
                 size="sm"
                 variant="secondary"
                 className="h-9 px-3.5 text-sm"
-                disabled={revoke.isPending}
-                aria-label={`${g.user?.name ?? shortId(g.userId)} ${g.role ? roleName(g.role) : permissionLabel(g.permission ?? '')} 회수`}
-                onClick={() => ask(g)}
+                disabled={revoke.isPending || !!g.revokeBlockedBy}
+                aria-label={`${g.user?.name ?? shortId(g.userId)} ${whatOf(g)} 회수`}
+                onClick={() => setAsking(g)}
               >
                 회수
               </Button>
+              {g.revokeBlockedBy && (
+                <span className="text-ink-2 mt-1 block text-[13px] leading-[18px] font-normal">
+                  {revokeBlockedHint(g.revokeBlockedBy)}
+                </span>
+              )}
             </Td>
           </tr>
         ))}
       </AdminTable>
+      <ConfirmDialog
+        open={asking !== null}
+        title={asking ? `${whoOf(asking)} ${whatOf(asking)} 권한을 회수할까요?` : ''}
+        description={
+          asking?.userId === userId
+            ? '회수하면 이 화면에서 더는 권한을 관리할 수 없을 수 있어요.'
+            : '회수하면 이 권한으로 하던 일을 더 할 수 없게 돼요. 회수한 일은 감사 기록에 남아요.'
+        }
+        confirmLabel="회수하기"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          if (asking) revoke.mutate(asking.id);
+          setAsking(null);
+        }}
+      />
     </>
   );
 }

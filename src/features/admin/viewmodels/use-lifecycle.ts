@@ -12,6 +12,8 @@ import {
   type ElectorateChangeInput,
   type GrantItem,
   type ListQuery,
+  type MarkParticipantsInput,
+  type ParticipantFilter,
   type ParticipationBasis,
   type ParticipationFilter,
   type ParticipationRow,
@@ -32,6 +34,10 @@ export {
   type ElectorateList,
   type ElectorateRow,
   type OpenBallotList,
+  type ParticipantCompare,
+  type ParticipantFilter,
+  type ParticipantPage,
+  type ParticipantRow,
   type ParticipationBasis,
   type ParticipationFilter,
   type ParticipationPage,
@@ -119,12 +125,24 @@ const kindLabels: Record<ActionKind, string> = {
 };
 export const actionKindLabel = (kind: string) => kindLabels[kind as ActionKind] ?? kind;
 
+/** 요청의 제목. 같은 승인 규칙을 쓰는 일이라도 무엇을 하려는지에 맞는 이름으로 부른다. */
+export function actionTitle(action: Pick<PendingAction, 'kind' | 'change'>): string {
+  if (action.change?.op === 'MARK_INVALID') return '참여자 무효 처리';
+  if (action.change?.op === 'MARK_VALID') return '참여자 무효 처리 되돌리기';
+  return actionKindLabel(action.kind);
+}
+
 /** 명부를 바꾸는 요청이 무엇을 하려는지 한 문장으로. 승인하는 사람이 읽는다. */
 export function changeSummary(change: ActionChange | null | undefined): string | null {
   if (!change) return null;
   const who = [change.name, change.studentId].filter(Boolean).join(' ');
   const category = (c: string | null) => c ?? '분류 없음';
+  const count = `${(change.count ?? 0).toLocaleString('ko-KR')}명`;
   switch (change.op) {
+    case 'MARK_INVALID':
+      return `참여자 ${count}을 무효로 처리해요. 유효 참여 수에서만 빠지고 표는 그대로 남아요.`;
+    case 'MARK_VALID':
+      return `참여자 ${count}의 무효 처리를 되돌려요.`;
     case 'EXCLUDE':
       return `${who} 선거인을 제외해요.`;
     case 'ADD':
@@ -202,6 +220,8 @@ const invalidateElection = (qc: ReturnType<typeof useQueryClient>, id: string) =
     qc.invalidateQueries({ queryKey: ['election-requests', id] }),
     qc.invalidateQueries({ queryKey: ['electorate', id] }),
     qc.invalidateQueries({ queryKey: ['participation', id] }),
+    qc.invalidateQueries({ queryKey: ['participants', id] }),
+    qc.invalidateQueries({ queryKey: ['participant-summary', id] }),
     qc.invalidateQueries({ queryKey: ['result', id] }),
     qc.invalidateQueries({ queryKey: ['turnout', id] }),
     qc.invalidateQueries({ queryKey: ['audit'] }),
@@ -346,6 +366,77 @@ export function useParticipationExport(id: string) {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ['audit'] }),
   });
+}
+
+// ── 명부 없는 선거의 참여자 ──
+
+/** 참여자 목록 한 쪽. 볼 때마다 감사 기록에 남으므로 화면에서 열었을 때만 부른다. */
+export function useParticipants(
+  id: string,
+  query: ListQuery & { filter: ParticipantFilter },
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['participants', id, query.filter, query.q ?? '', query.offset ?? 0],
+    queryFn: () => client.participants(id, { ...query, limit: ELECTORATE_PAGE }),
+    enabled,
+    retry,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** 고른 명단에 없는 참여자를 찾는다. 아무것도 바꾸지 않는다. */
+export function useCompareParticipants(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { groupVersionId: string; categoryFilter?: string }) => {
+      const categoryFilter = input.categoryFilter?.trim();
+      return client.compareParticipants(id, {
+        groupVersionId: input.groupVersionId,
+        ...(categoryFilter ? { categoryFilter } : {}),
+      });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['audit'] }),
+  });
+}
+
+/** 무효 처리와 되돌리기. 응답의 action 이 있으면 다른 관리자의 승인을 기다리는 중이다. */
+export function useMarkParticipants(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: MarkParticipantsInput) => {
+      const reason = input.reason?.trim();
+      if (input.invalid && !reason) throw new Error('무효로 처리하는 이유를 적어 주세요.');
+      if (input.entryIds.length === 0) throw new Error('참여자를 한 명 이상 골라 주세요.');
+      return client.markParticipants(id, {
+        entryIds: input.entryIds,
+        invalid: input.invalid,
+        ...(reason ? { reason } : {}),
+        ...(input.groupVersionId ? { groupVersionId: input.groupVersionId } : {}),
+      });
+    },
+    onSettled: () => invalidateElection(qc, id),
+  });
+}
+
+/** 지금 무효 처리를 할 수 없는 이유를 읽는 말로 */
+export function markBlockedMessage(code: string | null): string | null {
+  switch (code) {
+    case null:
+      return null;
+    case 'ELECTION_NOT_CLOSED':
+      return '투표가 끝난 뒤부터 무효로 처리할 수 있어요. 지금은 보기만 할 수 있어요.';
+    case 'ALREADY_PUBLISHED':
+      return '결과를 공표한 뒤에는 무효 처리를 바꿀 수 없어요.';
+    case 'ELECTION_ENDED':
+      return '끝난 선거라서 무효 처리를 바꿀 수 없어요.';
+    case 'FORBIDDEN':
+      return '무효 처리는 자격을 심사할 수 있는 관리자가 해요.';
+    default:
+      return '지금은 무효 처리를 바꿀 수 없어요.';
+  }
 }
 
 // ── 다자 승인 ──

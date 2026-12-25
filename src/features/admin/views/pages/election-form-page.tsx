@@ -18,12 +18,14 @@ import {
 import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatNumber } from '@/common/utils';
 import {
-  APPROVAL_GROUPS,
   type AdminStatus,
+  EXTENSION_HOURS_MAX,
   type ElectionForm,
   MAX_OTHER_APPROVERS,
   WIN_RULE_CHOICES,
+  approvalGroupsFor,
   candidatesOf,
+  electorateTotalOf,
   defaultElectionForm,
   formFromStatus,
   materialDraftsOf,
@@ -37,10 +39,12 @@ import {
   withMaterials,
   withOptionsText,
 } from '@/features/admin/viewmodels';
+import { LOGIN_GATE_NOTE } from '@/features/election';
 
 import {
   ChipNumber,
   ChipSelect,
+  ElectorateFields,
   MaterialsEditor,
   MilestonesEditor,
   RankedSettings,
@@ -72,6 +76,8 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
     setForm((f) => ({ ...f, [key]: value }));
   const picked = versions.choices.find((v) => v.id === form.groupVersionId);
   const candidates = candidatesOf(form);
+  const openElectorate = form.electorateMode === 'OPEN';
+  const total = electorateTotalOf(form);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -153,41 +159,14 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             {!edit && orgs.length === 0 && (
               <Notice tone="warning">선거를 만들 수 있는 단체가 없어요.</Notice>
             )}
-            <Field label="명단 버전">
-              <ChipSelect
-                value={form.groupVersionId}
-                onChange={(e) => set('groupVersionId', e.target.value)}
-                className="h-12 w-full"
-                disabled={versions.choices.length === 0}
-              >
-                <option value="">
-                  {versions.choices.length > 0
-                    ? '골라 주세요'
-                    : org && versions.isPending
-                      ? '불러오는 중이에요'
-                      : '명단 화면에서 먼저 명단을 올려 주세요'}
-                </option>
-                {versions.choices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.groupName} v{v.version} ({formatNumber(v.memberCount)}명)
-                  </option>
-                ))}
-              </ChipSelect>
-            </Field>
-            {versions.error && <Notice tone="negative">{errorMessage(versions.error)}</Notice>}
-            <Field label="분류 (선택)">
-              <TextField
-                value={form.categoryFilter}
-                onChange={(e) => set('categoryFilter', e.target.value)}
-                placeholder="예: G — 명단의 분류 열이 이 값인 사람만"
-              />
-            </Field>
-            {edit && (
-              <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
-                명단이나 분류를 바꾸면, 미리 가져와서 고쳐 둔 선거인 명부는 버리고 확정할 때 새
-                명단에서 다시 만들어요.
-              </p>
-            )}
+            <ElectorateFields
+              form={form}
+              set={set}
+              versions={versions.choices}
+              versionsPending={!!org && versions.isPending}
+              versionsError={versions.error}
+              editing={!!edit}
+            />
           </Card>
 
           <Card tone="admin" as="section" className="flex flex-col gap-5">
@@ -364,7 +343,7 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             />
             <SettingRow
               title="연장 허용"
-              description="투표율이 개표 기준에 못 미쳤을 때 종료 시각을 늦출 수 있어요. 한 번에 처음 정한 투표 기간만큼까지 늘릴 수 있어요."
+              description="투표율이 개표 기준에 못 미쳤을 때 종료 시각을 늦출 수 있어요."
             >
               <ChipNumber
                 label="연장 횟수"
@@ -379,6 +358,26 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                 label="연장 허용"
                 checked={form.extensionEnabled}
                 onChange={(v) => set('extensionEnabled', v)}
+              />
+            </SettingRow>
+            <SettingRow
+              title="한 번에 늘릴 수 있는 시간"
+              description="끄면 처음 정한 투표 기간만큼까지 늘릴 수 있어요. 켜면 여기에 적은 시간까지만 늘릴 수 있어요."
+            >
+              <ChipNumber
+                label="한 번에 늘릴 수 있는 시간"
+                value={form.extensionHours}
+                onChange={(v) => set('extensionHours', v)}
+                suffix="시간까지"
+                min={1}
+                max={EXTENSION_HOURS_MAX}
+                disabled={!form.extensionEnabled || !form.extensionLimitEnabled}
+              />
+              <Switch
+                label="한 번에 늘릴 수 있는 시간 정하기"
+                checked={form.extensionEnabled && form.extensionLimitEnabled}
+                disabled={!form.extensionEnabled}
+                onChange={(v) => set('extensionLimitEnabled', v)}
               />
             </SettingRow>
             <SettingRow
@@ -490,7 +489,7 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                 onChange={(v) => set('turnoutVisibility', v)}
                 options={[
                   { value: 'NONE', label: '만들지 않음' },
-                  { value: 'ELECTORATE', label: '투표권자만' },
+                  { value: 'ELECTORATE', label: openElectorate ? '로그인한 사람만' : '투표권자만' },
                   { value: 'PUBLIC', label: '전체 공개' },
                 ]}
               />
@@ -501,16 +500,25 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             >
               <Pill tone="accent">항상 켜짐</Pill>
             </SettingRow>
-            <SettingRow
-              title="참여 현황 보기"
-              description="선거 관리자가 누가 아직 투표하지 않았는지 볼 수 있어요. 볼 때마다 감사 기록에 남고, 무엇을 골랐는지는 볼 수 없어요."
-            >
-              <Switch
-                label="참여 현황 보기"
-                checked={form.voterListEnabled}
-                onChange={(v) => set('voterListEnabled', v)}
-              />
-            </SettingRow>
+            {openElectorate ? (
+              <SettingRow
+                title="참여자 확인"
+                description="명부가 없어서, 선거 관리자가 참여한 사람의 학번과 이름을 보고 자격이 없는 참여를 무효로 처리해요. 볼 때마다 감사 기록에 남고, 무엇을 골랐는지는 볼 수 없어요."
+              >
+                <Pill tone="accent">항상 켜짐</Pill>
+              </SettingRow>
+            ) : (
+              <SettingRow
+                title="참여 현황 보기"
+                description="선거 관리자가 누가 아직 투표하지 않았는지 볼 수 있어요. 볼 때마다 감사 기록에 남고, 무엇을 골랐는지는 볼 수 없어요."
+              >
+                <Switch
+                  label="참여 현황 보기"
+                  checked={form.voterListEnabled}
+                  onChange={(v) => set('voterListEnabled', v)}
+                />
+              </SettingRow>
+            )}
           </Card>
 
           <Card tone="admin" as="section" className="px-6 py-2">
@@ -519,7 +527,7 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
               민감한 일을 한 사람이 혼자 처리하지 못하게 해요. 요청한 사람 말고 몇 명이 더 승인해야
               실행할지 정해 주세요. 0명이면 혼자 처리해요. 확정한 뒤에는 바꿀 수 없어요.
             </p>
-            {APPROVAL_GROUPS.map((g) => (
+            {approvalGroupsFor(form.electorateMode).map((g) => (
               <SettingRow key={g.key} title={g.label}>
                 <ChipNumber
                   label={`${g.label}에 필요한 다른 승인자 수`}
@@ -540,12 +548,23 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             <InfoRow label="선거">{form.title || '—'}</InfoRow>
             <InfoRow label="시작">{form.opensAt ? formatDateTime(form.opensAt) : '—'}</InfoRow>
             <InfoRow label="종료">{form.closesAt ? formatDateTime(form.closesAt) : '—'}</InfoRow>
-            <InfoRow label="명단">
-              {picked ? `${picked.groupName} v${picked.version}` : '—'}
-            </InfoRow>
-            <InfoRow label="선거인">
-              {picked ? `${formatNumber(picked.memberCount)}명` : '—'}
-            </InfoRow>
+            {openElectorate ? (
+              <>
+                <InfoRow label="투표할 수 있는 사람">로그인한 모든 사용자</InfoRow>
+                <InfoRow label="전체 학생 수">
+                  {total !== null ? `${formatNumber(total)}명` : '—'}
+                </InfoRow>
+              </>
+            ) : (
+              <>
+                <InfoRow label="명단">
+                  {picked ? `${picked.groupName} v${picked.version}` : '—'}
+                </InfoRow>
+                <InfoRow label="선거인">
+                  {picked ? `${formatNumber(picked.memberCount)}명` : '—'}
+                </InfoRow>
+              </>
+            )}
           </Card>
           <Card
             tone="admin"
@@ -564,7 +583,11 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                   ? '기명투표의 사람별 선택은 개표한 뒤에 권한이 있는 관리자만 볼 수 있어요.'
                   : '표는 암호화되고, 본인 확인과 분리된 투표함에 따로 보관돼요.'}
               </li>
-              <li>투표 자격은 명부로만 정해져요.</li>
+              <li>
+                {openElectorate
+                  ? `한 사람은 한 번만 투표할 수 있어요. ${LOGIN_GATE_NOTE}`
+                  : '투표 자격은 명부로만 정해져요.'}
+              </li>
             </ul>
           </Card>
           <Card tone="admin" as="section" className="flex flex-col gap-3">

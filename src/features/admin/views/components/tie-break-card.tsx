@@ -1,4 +1,6 @@
-import { Button, Card, Notice, SectionTitle, Skeleton } from '@/common/components';
+import { useState } from 'react';
+
+import { Button, Card, ConfirmDialog, Notice, SectionTitle, Skeleton } from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { useTallyPreview, useTieBreak } from '@/features/admin/viewmodels';
 import {
@@ -17,6 +19,9 @@ import {
 export function TieBreakCard({ id, election, published }: TieBreakCard.Props) {
   const preview = useTallyPreview(id, true);
   const decide = useTieBreak(id);
+  const [asking, setAsking] = useState<{ contest: number; order: number[]; label: string } | null>(
+    null,
+  );
 
   return (
     <Card tone="admin" as="section" className="flex flex-col gap-4">
@@ -54,10 +59,13 @@ export function TieBreakCard({ id, election, published }: TieBreakCard.Props) {
                         size="sm"
                         variant="secondary"
                         disabled={decide.isPending}
-                        onClick={() => {
-                          if (window.confirm(`${t.label} 후보를 탈락으로 정할까요?`))
-                            decide.mutate({ contest: k, order: [...(order ?? []), t.option] });
-                        }}
+                        onClick={() =>
+                          setAsking({
+                            contest: k,
+                            order: [...(order ?? []), t.option],
+                            label: t.label,
+                          })
+                        }
                       >
                         {t.label} 탈락
                       </Button>
@@ -69,6 +77,17 @@ export function TieBreakCard({ id, election, published }: TieBreakCard.Props) {
             </div>
           );
         })}
+      <ConfirmDialog
+        open={asking !== null}
+        title={`${asking?.label ?? ''} 후보를 탈락으로 정할까요?`}
+        description="선거관리 기구가 정한 결과를 넣는 거예요. 고른 내용은 감사 기록에 남고 결과와 함께 공개돼요."
+        confirmLabel="탈락으로 정하기"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          if (asking) decide.mutate({ contest: asking.contest, order: asking.order });
+          setAsking(null);
+        }}
+      />
     </Card>
   );
 }

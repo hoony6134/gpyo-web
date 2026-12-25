@@ -8,3 +8,4 @@ export * from './quorum-meter';
 export * from './ranked-field';
 export * from './ranked-pick-summary';
 export * from './ranked-result';
+export * from './participant-summary';

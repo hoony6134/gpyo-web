@@ -14,6 +14,7 @@ import {
   type ApprovalRules,
   type BallotType,
   type CreateElectionInput,
+  type ElectorateMode,
   type OptionInput,
   type RankedDenominator,
   type RankedTieBreak,
@@ -42,14 +43,43 @@ export const APPROVAL_GROUPS = [
   {
     key: 'roster',
     label: '확정한 뒤에 명부를 고치거나 선거인 제외하기',
+    /** 명부 없는 선거에서는 같은 설정이 참여자 무효 처리에 쓰인다 */
+    openLabel: '참여자를 무효로 처리하거나 되돌리기',
     kinds: ['ROSTER_CHANGE_AFTER_FREEZE'],
   },
   { key: 'extend', label: '투표 기간 연장', kinds: ['EXTEND'] },
   { key: 'close', label: '조기 종료와 취소', kinds: ['EARLY_CLOSE', 'CANCEL'] },
   { key: 'void', label: '미개표 종결과 무효 처리', kinds: ['CLOSE_UNOPENED', 'INVALIDATE'] },
-  { key: 'voters', label: '누가 아직 투표하지 않았는지 보기', kinds: ['EXPORT_VOTER_LIST'] },
-] as const satisfies readonly { key: string; label: string; kinds: readonly ApprovalKind[] }[];
+  {
+    key: 'voters',
+    label: '누가 아직 투표하지 않았는지 보기',
+    openLabel: '참여자 목록 보기',
+    kinds: ['EXPORT_VOTER_LIST'],
+  },
+] as const satisfies readonly {
+  key: string;
+  label: string;
+  openLabel?: string;
+  kinds: readonly ApprovalKind[];
+}[];
 export type ApprovalGroupKey = (typeof APPROVAL_GROUPS)[number]['key'];
+
+/** 명부 없는 선거에 해당하지 않는 승인 묶음: 넣어 줄 명부가 없다 */
+const ROSTER_ONLY_GROUPS: readonly ApprovalGroupKey[] = ['manual'];
+
+/** 이 선거 방식에서 화면에 보여 줄 승인 묶음과 그 이름 */
+export const approvalGroupsFor = (mode: ElectorateMode) =>
+  APPROVAL_GROUPS.filter((g) => mode !== 'OPEN' || !ROSTER_ONLY_GROUPS.includes(g.key)).map(
+    (g) => ({
+      key: g.key,
+      label: mode === 'OPEN' && 'openLabel' in g ? g.openLabel : g.label,
+    }),
+  );
+
+export const ELECTORATE_TOTAL_MAX = 10_000_000;
+export const ELECTORATE_NOTE_MAX = 200;
+/** 한 번에 연장할 수 있는 시간의 상한(시간) */
+export const EXTENSION_HOURS_MAX = 720;
 
 /** 발의한 사람 말고 승인해 줄 수 있는 사람 수의 상한 */
 export const MAX_OTHER_APPROVERS = MAX_APPROVERS - 1;
@@ -120,8 +150,13 @@ export type ElectionForm = {
   rankedDenominator: RankedDenominator;
   /** 순위 선택: 최저 득표가 같을 때 */
   rankedTieBreak: RankedTieBreak;
+  /** ROSTER: 선거인 명부에 있는 사람만, OPEN: 로그인한 모든 사용자 */
+  electorateMode: ElectorateMode;
   groupVersionId: string;
   categoryFilter: string;
+  /** 명부 없는 선거: 전체 학생 수(입력하는 동안에는 글자 그대로)와 그 출처 */
+  electorateTotal: string;
+  electorateNote: string;
   quorumEnabled: boolean;
   quorumPct: number;
   /** 투표율 마일스톤. 입력하는 동안에는 글자 그대로 둔다 */
@@ -130,6 +165,10 @@ export type ElectionForm = {
   extensionEnabled: boolean;
   /** 연장할 수 있는 횟수 (1–10) */
   extensionMax: number;
+  /** 한 번에 늘릴 수 있는 시간을 따로 정할지. 끄면 처음 정한 투표 기간까지 */
+  extensionLimitEnabled: boolean;
+  /** 한 번에 늘릴 수 있는 시간(시간 단위) */
+  extensionHours: number;
   /** 투표자 명단(누가 투표했는지) 추출을 허용할지 */
   voterListEnabled: boolean;
   /** 발의한 사람 말고 더 필요한 승인자 수 (0 = 혼자 처리) */
@@ -192,14 +231,19 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     materials: { SINGLE: [], YES_NO: [] },
     rankedDenominator: 'continuing',
     rankedTieBreak: 'stop',
+    electorateMode: 'ROSTER',
     groupVersionId: '',
     categoryFilter: '',
+    electorateTotal: '',
+    electorateNote: '',
     quorumEnabled: true,
     quorumPct: 33,
     milestones: [],
     allowEarlyClose: false,
     extensionEnabled: false,
     extensionMax: 1,
+    extensionLimitEnabled: false,
+    extensionHours: 24,
     voterListEnabled: true,
     approvals: { manual: 0, roster: 0, extend: 0, close: 0, void: 0, voters: 0 },
     errorLimitEnabled: true,
@@ -291,6 +335,14 @@ export function withOptionsText(form: ElectionForm, optionsText: string): Electi
   return { ...next, materials: { ...form.materials, SINGLE: moved } };
 }
 
+/** 적어 둔 전체 학생 수. 1 이상의 정수가 아니면 null */
+export function electorateTotalOf(form: Pick<ElectionForm, 'electorateTotal'>): number | null {
+  const text = form.electorateTotal.trim().replaceAll(',', '');
+  if (!/^\d{1,8}$/.test(text)) return null;
+  const n = Number(text);
+  return n >= 1 && n <= ELECTORATE_TOTAL_MAX ? n : null;
+}
+
 /** 입력값에서 잘못된 곳을 찾는다. 없으면 빈 배열. */
 export function validateElectionForm(form: ElectionForm, electorate?: number): string[] {
   const errors: string[] = [];
@@ -315,7 +367,15 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
     materialDraftsOf(form, i).some((m) => materialIssue(m)),
   );
   if (badMaterials.length) errors.push(`참고 자료를 확인해 주세요: ${badMaterials.join(', ')}`);
-  if (!form.groupVersionId.trim()) errors.push('명단 버전을 골라 주세요.');
+  const open = form.electorateMode === 'OPEN';
+  if (open) {
+    if (electorateTotalOf(form) === null)
+      errors.push('전체 학생 수를 1 이상의 숫자로 적어 주세요.');
+    if (!form.electorateNote.trim())
+      errors.push('전체 학생 수를 어디에서 확인했는지 출처를 적어 주세요.');
+    else if ([...form.electorateNote.trim()].length > ELECTORATE_NOTE_MAX)
+      errors.push(`출처는 ${ELECTORATE_NOTE_MAX}자까지 적을 수 있어요.`);
+  } else if (!form.groupVersionId.trim()) errors.push('명단 버전을 골라 주세요.');
   if (form.quorumEnabled && !(form.quorumPct > 0 && form.quorumPct <= 100))
     errors.push('개표 기준은 1–100% 사이여야 해요.');
   if (form.milestones.length > MAX_MILESTONES)
@@ -330,19 +390,34 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
   )
     errors.push('연장 횟수는 1–10회 사이여야 해요.');
   if (
+    form.extensionEnabled &&
+    form.extensionLimitEnabled &&
+    !(
+      Number.isInteger(form.extensionHours) &&
+      form.extensionHours >= 1 &&
+      form.extensionHours <= EXTENSION_HOURS_MAX
+    )
+  )
+    errors.push(`한 번에 늘릴 수 있는 시간은 1–${EXTENSION_HOURS_MAX}시간 사이여야 해요.`);
+  if (
     Object.values(form.approvals).some(
       (n) => !Number.isInteger(n) || n < 0 || n > MAX_OTHER_APPROVERS,
     )
   )
     errors.push(`다른 승인자 수는 0–${MAX_OTHER_APPROVERS}명 사이여야 해요.`);
   // 인원이 적으면 실시간 갱신으로 방금 누가 투표했는지 짐작할 수 있다 (DESIGN 8.7)
+  const size = open ? (electorateTotalOf(form) ?? undefined) : electorate;
   if (
     form.turnoutVisibility !== 'NONE' &&
     form.turnoutRefreshMin === 0 &&
-    electorate !== undefined &&
-    electorate < 30
+    size !== undefined &&
+    size < 30
   )
-    errors.push('선거인이 30명 미만이면 실시간 갱신을 고를 수 없어요.');
+    errors.push(
+      open
+        ? '전체 학생 수가 30명 미만이면 실시간 갱신을 고를 수 없어요.'
+        : '선거인이 30명 미만이면 실시간 갱신을 고를 수 없어요.',
+    );
   return errors;
 }
 
@@ -362,7 +437,12 @@ export function optionInputsOf(form: ElectionForm): OptionInput[] {
   });
 }
 
+/**
+ * 서버에 보내는 값. 초안을 고칠 때도 같은 모양으로 보내므로, 쓰지 않는 쪽(명단 또는 전체 학생 수)은
+ * null 로 보내 지운다.
+ */
 export function toCreateInput(form: ElectionForm): CreateElectionInput {
+  const open = form.electorateMode === 'OPEN';
   return {
     title: form.title.trim(),
     opensAt: dayjs(form.opensAt).toISOString(),
@@ -388,7 +468,11 @@ export function toCreateInput(form: ElectionForm): CreateElectionInput {
       allowEarlyClose: form.allowEarlyClose,
       onShortfall: 'COMMITTEE',
       extension: form.extensionEnabled
-        ? { enabled: true, max: form.extensionMax }
+        ? {
+            enabled: true,
+            max: form.extensionMax,
+            ...(form.extensionLimitEnabled ? { maxMinutes: form.extensionHours * 60 } : {}),
+          }
         : { enabled: false, max: 0 },
       voterList: { enabled: form.voterListEnabled },
       errorLimitPct: form.errorLimitEnabled ? form.errorLimitPct : null,
@@ -399,8 +483,16 @@ export function toCreateInput(form: ElectionForm): CreateElectionInput {
       showQuorumProgress: form.showQuorumProgress,
       milestones: milestonesToSend(form.milestones),
     },
-    groupVersionId: form.groupVersionId.trim(),
-    ...(form.categoryFilter.trim() ? { categoryFilter: form.categoryFilter.trim() } : {}),
+    electorateMode: form.electorateMode,
+    ...(open
+      ? {
+          electorateTotal: electorateTotalOf(form),
+          electorateNote: form.electorateNote.trim(),
+        }
+      : {
+          groupVersionId: form.groupVersionId.trim(),
+          ...(form.categoryFilter.trim() ? { categoryFilter: form.categoryFilter.trim() } : {}),
+        }),
     turnoutVisibility: form.turnoutVisibility,
     turnoutRefreshMin: form.turnoutRefreshMin,
     ballotType: form.ballotType,
@@ -439,6 +531,11 @@ export function formFromStatus(status: AdminStatus): ElectionForm {
   const drafts = candidates.map((o) =>
     safeMaterials(o.detail?.materials).map((m) => ({ kind: m.kind, title: m.title, url: m.url })),
   );
+  const minutes = rules.extension?.enabled ? rules.extension.maxMinutes : undefined;
+  const hours =
+    typeof minutes === 'number' && minutes > 0
+      ? Math.min(EXTENSION_HOURS_MAX, Math.max(1, Math.ceil(minutes / 60)))
+      : null;
   const approvals = { ...base.approvals };
   for (const g of APPROVAL_GROUPS)
     approvals[g.key] = Math.min(
@@ -465,8 +562,11 @@ export function formFromStatus(status: AdminStatus): ElectionForm {
         : base.rankedDenominator,
     rankedTieBreak: ranked.tieBreak === 'lookback' ? 'lookback' : base.rankedTieBreak,
     yesNoSubject: win.subject === 'CANDIDATE' ? 'CANDIDATE' : 'MOTION',
+    electorateMode: status.electorateMode === 'OPEN' ? 'OPEN' : 'ROSTER',
     groupVersionId: status.groupVersionId ?? '',
     categoryFilter: status.categoryFilter ?? '',
+    electorateTotal: status.electorateTotal != null ? String(status.electorateTotal) : '',
+    electorateNote: status.electorateNote ?? '',
     quorumEnabled: rules.quorum?.enabled === true,
     quorumPct: rules.quorum?.turnoutPct ?? base.quorumPct,
     milestones: milestonesOf(rules).map((m) => ({
@@ -479,6 +579,8 @@ export function formFromStatus(status: AdminStatus): ElectionForm {
       rules.extension?.enabled && Number.isInteger(rules.extension.max) && rules.extension.max! >= 1
         ? Math.min(rules.extension.max!, 10)
         : base.extensionMax,
+    extensionLimitEnabled: hours !== null,
+    extensionHours: hours ?? base.extensionHours,
     voterListEnabled: rules.voterList?.enabled !== false,
     approvals,
     errorLimitEnabled: rules.errorLimitPct != null,

@@ -14,10 +14,11 @@ import {
 
 import { AdminTable, Td } from '../components';
 
-const todoOf = (status: ElectionStatus): string | null => {
+const todoOf = (status: ElectionStatus, openBallot = false): string | null => {
   switch (status) {
     case 'DRAFT':
-      return '위원 지정·확정';
+      // 기명투표에는 개표 위원이 없다
+      return openBallot ? '확정' : '위원 지정과 확정';
     case 'CLOSED':
       return '개표';
     case 'TALLIED':
@@ -29,8 +30,9 @@ const todoOf = (status: ElectionStatus): string | null => {
   }
 };
 
+// 명부 없는 선거는 무효 처리한 참여자를 뺀 유효 참여 수로 계산한다
 const turnoutOf = (s: AdminStatus | undefined) =>
-  s && s.electorate && s.issued !== null ? (s.issued / s.electorate) * 100 : null;
+  s && s.electorate && s.issued !== null ? ((s.valid ?? s.issued) / s.electorate) * 100 : null;
 
 export function DashboardPage({ version }: DashboardPage.Props) {
   const { data, isPending, isError, error } = useElections();
@@ -43,7 +45,10 @@ export function DashboardPage({ version }: DashboardPage.Props) {
     (acc, e) => {
       const s = statuses.get(e.id);
       return s?.electorate && s.issued !== null
-        ? { issued: acc.issued + s.issued, electorate: acc.electorate + s.electorate }
+        ? {
+            issued: acc.issued + (s.valid ?? s.issued),
+            electorate: acc.electorate + s.electorate,
+          }
         : acc;
     },
     { issued: 0, electorate: 0 },
@@ -140,7 +145,7 @@ function ElectionRow({ election: e, status }: { election: ElectionSummary; statu
   const badge = statusBadge(e.status);
   const phase = phaseOf(e.status);
   const pct = turnoutOf(status);
-  const todo = todoOf(e.status);
+  const todo = todoOf(e.status, e.ballotType === 'OPEN');
   const tally = todo === '개표' || todo === '결과 공표' || todo === '개표 기록';
   return (
     <tr>

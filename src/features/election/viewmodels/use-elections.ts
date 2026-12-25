@@ -105,6 +105,16 @@ export function useTurnouts(list: ElectionSummary[] | undefined) {
   return map;
 }
 
+/** 명부 없는 선거의 참여 수(참여, 무효 처리, 유효 참여)와 문항별 영향 */
+export function useParticipantSummary(id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['participant-summary', id],
+    queryFn: () => elections.participantSummary(id),
+    retry: noRetryOn4xx,
+    enabled,
+  });
+}
+
 export function useResult(id: string, enabled = true) {
   return useQuery({
     queryKey: ['result', id],

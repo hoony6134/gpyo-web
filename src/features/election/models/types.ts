@@ -35,6 +35,12 @@ export type Extension = {
   decidedAt: string;
 };
 
+/**
+ * 누가 투표할 수 있는지. ROSTER: 선거인 명부에 있는 사람, OPEN: 로그인한 모든 사용자(명부 없음).
+ * 옛 서버는 주지 않는다. 없으면 ROSTER 다.
+ */
+export type ElectorateMode = 'ROSTER' | 'OPEN';
+
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
 export type ContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
 
@@ -80,6 +86,7 @@ export type ElectionSummary = {
   tokenIssuedAt: string | null;
   /** 옛 서버는 주지 않는다. 기명투표면 tokenIssuedAt 이 투표한 시각이다. */
   ballotType?: BallotType;
+  electorateMode?: ElectorateMode;
   /** 내가 이 선거의 개표 위원인지 */
   trustee: boolean;
   /** 내가 이 선거의 진행 현황을 볼 수 있는지 */
@@ -104,6 +111,10 @@ export type ElectionInfo = {
   turnoutRefreshMin: number;
   /** 옛 서버는 주지 않는다. 없으면 비밀투표다. */
   ballotType?: BallotType;
+  electorateMode?: ElectorateMode;
+  /** 명부 없는 선거에서 투표율의 분모로 쓰는 전체 학생 수와 그 출처 */
+  electorateTotal?: number | null;
+  electorateNote?: string | null;
   /** 연장 이력. 연장한 적이 없으면 빈 배열 */
   extensions?: Extension[];
   /** 취소·미개표 종결·무효 처리한 시각과 사유 */
@@ -136,6 +147,12 @@ export type ElectionDetail = ElectionInfo & { election: ElectionJson };
 export type Turnout = {
   electorate?: number;
   voted?: number;
+  /** 명부 없는 선거에서만 온다 */
+  electorateMode?: ElectorateMode;
+  electorateNote?: string | null;
+  /** 무효로 처리한 참여자 수와 그것을 뺀 유효 참여 수. 투표율과 개표 기준은 유효 참여 수로 계산한다 */
+  invalid?: number;
+  valid?: number;
   /** 갱신 주기가 "마감 후에만"이면 마감 전에는 null */
   pct: number | null;
   quorumPct: number | null;
@@ -198,6 +215,47 @@ export type ElectionResult = {
   extensions?: Extension[];
   endedAt?: string | null;
   endedReason?: string | null;
+};
+
+/** 무효 처리한 참여자의 표가 한 문항의 결과에 미칠 수 있는 영향 */
+export type InvalidImpact = {
+  title: string;
+  /** 1위와 2위의 표 차이 */
+  margin: number;
+  /** 무효 처리한 사람들의 표가 결과를 바꿀 수 있는 범위인지 */
+  atRisk: boolean;
+  /** 가장 불리하게 가정해도 결과가 같은지. 순위 선택처럼 계산하지 않는 문항은 null */
+  holds: boolean | null;
+  /** 무효 처리한 사람이 모두 결과와 반대로 투표했다고 가정했을 때의 판정 */
+  worstCase: {
+    result: Decision['result'];
+    winner: number | null;
+    votes: number;
+    needed: number | null;
+  } | null;
+};
+
+/** GET /elections/:id/participants/summary. 명부 없는 선거의 참여 수. 이름은 없다. */
+export type ParticipantSummary = {
+  electorateMode: 'OPEN';
+  status: ElectionStatus;
+  ballotType?: BallotType;
+  /** 전체 학생 수와 그 출처 */
+  total: number;
+  note: string | null;
+  participants: number;
+  invalid: number;
+  valid: number;
+  pct: number;
+  quorumPct: number | null;
+  quorumMet: boolean | null;
+  /** 개표 기준을 넘는 가장 적은 유효 참여 수 */
+  quorumNeeded: number | null;
+  rosterHash?: string | null;
+  participantsHash?: string | null;
+  /** 개표한 뒤에만 있다 */
+  contests: InvalidImpact[] | null;
+  atRisk: boolean | null;
 };
 
 /** 기명투표에서 내가 낸 표 */

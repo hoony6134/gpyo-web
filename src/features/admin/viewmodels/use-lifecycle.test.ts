@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  actionKindLabel,
+  actionTitle,
   changeSummary,
   electionCan,
   extensionWindow,
   lookupOf,
+  markBlockedMessage,
   participationCsv,
   participationWords,
   titleMatches,
@@ -109,6 +112,24 @@ describe('권한을 줄 사람 찾기', () => {
 
 describe('명부를 바꾸는 요청', () => {
   const none = { name: null, category: null, was: null, rosterLabel: null, categoryFilter: null };
+
+  it('참여자 무효 처리는 사람 수만 적고, 요청 제목도 그에 맞춘다', () => {
+    const mark = { ...none, studentId: null, op: 'MARK_INVALID' as const, count: 12 };
+    expect(changeSummary(mark)).toBe(
+      '참여자 12명을 무효로 처리해요. 유효 참여 수에서만 빠지고 표는 그대로 남아요.',
+    );
+    expect(changeSummary({ ...mark, op: 'MARK_VALID', count: 3 })).toBe(
+      '참여자 3명의 무효 처리를 되돌려요.',
+    );
+    expect(actionTitle({ kind: 'ROSTER_CHANGE_AFTER_FREEZE', change: mark })).toBe(
+      '참여자 무효 처리',
+    );
+    expect(
+      actionTitle({ kind: 'ROSTER_CHANGE_AFTER_FREEZE', change: { ...mark, op: 'MARK_VALID' } }),
+    ).toBe('참여자 무효 처리 되돌리기');
+    expect(actionTitle({ kind: 'EXTEND', change: null })).toBe(actionKindLabel('EXTEND'));
+    expect(markBlockedMessage('ALREADY_PUBLISHED')).toMatch(/공표/);
+  });
 
   it('승인하는 사람이 읽을 한 문장으로 풀어 쓴다', () => {
     expect(changeSummary(null)).toBeNull();

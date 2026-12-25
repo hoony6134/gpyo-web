@@ -6,6 +6,7 @@ import {
   AdminHeader,
   Button,
   Card,
+  ConfirmDialog,
   Notice,
   Pill,
   SectionTitle,
@@ -17,6 +18,7 @@ import {
 } from '@/common/components';
 import { formatNumber, formatShort } from '@/common/utils';
 import {
+  type GrantItem,
   type MyGrant,
   ORG_NAME_MAX,
   type Org,
@@ -122,17 +124,15 @@ function OrgItem({ org, userId }: { org: Org; userId: string }) {
   const rename = useRenameOrg();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(org.name);
+  const [asking, setAsking] = useState(false);
   const invalid = orgNameError(name);
+  const send = () => rename.mutate({ id: org.id, name }, { onSuccess: () => setEditing(false) });
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (invalid || rename.isPending) return;
-    if (
-      org.verified &&
-      name.trim() !== org.name &&
-      !window.confirm('이름을 바꾸면 확인 표시가 떨어질 수 있어요. 그래도 바꿀까요?')
-    )
-      return;
-    rename.mutate({ id: org.id, name }, { onSuccess: () => setEditing(false) });
+    // 확인된 단체는 이름을 바꾸면 확인 표시가 떨어진다. 한 번 더 묻는다.
+    if (org.verified && name.trim() !== org.name) setAsking(true);
+    else send();
   };
   return (
     <li className="bg-bg flex flex-col gap-4 rounded-[14px] p-4">
@@ -196,6 +196,17 @@ function OrgItem({ org, userId }: { org: Org; userId: string }) {
         </div>
       )}
       <OrgAdmins org={org} userId={userId} />
+      <ConfirmDialog
+        open={asking}
+        title="단체 이름을 바꿀까요?"
+        description="확인된 단체가 이름을 바꾸면 확인 표시가 떨어져요. 운영진이 다시 확인하면 돌아와요."
+        confirmLabel="이름 바꾸기"
+        onCancel={() => setAsking(false)}
+        onConfirm={() => {
+          setAsking(false);
+          send();
+        }}
+      />
     </li>
   );
 }
@@ -207,6 +218,7 @@ function OrgAdmins({ org, userId }: { org: Org; userId: string }) {
   const give = useGiveGrant(scope);
   const revoke = useRevokeGrant();
   const [studentId, setStudentId] = useState('');
+  const [asking, setAsking] = useState<GrantItem | null>(null);
   const admins = (grants.data ?? []).filter((g) => g.role === 'ORG_ADMIN');
   const add = (e: FormEvent) => {
     e.preventDefault();
@@ -249,13 +261,7 @@ function OrgAdmins({ org, userId }: { org: Org; userId: string }) {
                 className="h-9 px-3.5 text-sm"
                 disabled={revoke.isPending || admins.length <= 1}
                 aria-label={`${org.name} 관리자 ${who} 권한 회수`}
-                onClick={() => {
-                  const ask =
-                    g.userId === userId
-                      ? '내 관리자 권한을 내려놓을까요? 다른 관리자가 다시 주기 전에는 이 단체를 관리할 수 없어요.'
-                      : `${who} 님의 관리자 권한을 회수할까요?`;
-                  if (window.confirm(ask)) revoke.mutate(g.id);
-                }}
+                onClick={() => setAsking(g)}
               >
                 회수
               </Button>
@@ -269,6 +275,25 @@ function OrgAdmins({ org, userId }: { org: Org; userId: string }) {
         </p>
       )}
       {revoke.isError && <Notice tone="negative">{accessErrorMessage(revoke.error)}</Notice>}
+      <ConfirmDialog
+        open={asking !== null}
+        title={
+          asking?.userId === userId
+            ? '내 관리자 권한을 내려놓을까요?'
+            : `${asking?.user?.name ?? '이름 없음'} 님의 관리자 권한을 회수할까요?`
+        }
+        description={
+          asking?.userId === userId
+            ? '다른 관리자가 다시 주기 전에는 이 단체를 관리할 수 없어요.'
+            : `${org.name} 단체를 더는 관리할 수 없게 돼요. 회수한 일은 감사 기록에 남아요.`
+        }
+        confirmLabel={asking?.userId === userId ? '내려놓기' : '회수하기'}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          if (asking) revoke.mutate(asking.id);
+          setAsking(null);
+        }}
+      />
       <form onSubmit={add} className="flex flex-wrap items-end gap-2.5">
         <label className="flex min-w-[140px] flex-1 flex-col gap-1.5">
           <span className="text-ink-2 text-[13px] font-semibold">관리자로 더할 사람의 학번</span>
@@ -295,7 +320,7 @@ function OrgAdmins({ org, userId }: { org: Org; userId: string }) {
         to="/admin/access"
         className="text-ink-2 self-start text-[13px] font-semibold underline underline-offset-2"
       >
-        다른 역할은 권한 화면에서 줘요
+        다른 역할은 권한과 감사 로그 화면에서 줘요
       </Link>
     </div>
   );

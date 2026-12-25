@@ -6,8 +6,11 @@ import {
   OPEN_BALLOT_NOTICE,
   decisionView,
   decisionsOf,
+  electorateWord,
   endedNotice,
+  impactText,
   isOpenBallot,
+  isOpenElectorate,
   lastExtension,
   materialsOf,
   milestoneName,
@@ -16,6 +19,7 @@ import {
   milestonesOf,
   outcomeHeadline,
   phaseOf,
+  votersToQuorum,
 } from './election-view';
 
 const policy = { kind: 'POLICY' as const, title: '정책자료집', url: 'https://example.org/p.pdf' };
@@ -240,5 +244,70 @@ describe('투표율 마일스톤', () => {
         ],
       }),
     ).toEqual([{ percent: 50 }, { percent: 75, label: '목표' }]);
+  });
+});
+
+describe('명부 없는 선거', () => {
+  it('방식에 따라 분모를 부르는 말이 달라진다', () => {
+    expect(isOpenElectorate({ electorateMode: 'OPEN' })).toBe(true);
+    expect(isOpenElectorate({ electorateMode: 'ROSTER' })).toBe(false);
+    expect(isOpenElectorate({})).toBe(false);
+    expect(isOpenElectorate(undefined)).toBe(false);
+    expect(electorateWord({ electorateMode: 'OPEN' })).toBe('전체 학생');
+    expect(electorateWord({})).toBe('선거인');
+  });
+
+  it('개표 기준까지 남은 사람은 무효 처리한 참여자를 빼고 센다', () => {
+    const t = {
+      status: 'OPEN' as const,
+      opensAt: '',
+      closesAt: '',
+      pct: 9,
+      quorumPct: 10,
+      quorumMet: false,
+      updatedAt: '',
+      electorate: 1000,
+      voted: 98,
+    };
+    expect(votersToQuorum(t)).toBe(2);
+    expect(votersToQuorum({ ...t, invalid: 8, valid: 90 })).toBe(10);
+  });
+
+  it('무효 처리한 사람의 표가 결과에 미치는 범위를 한 문장으로 적는다', () => {
+    const base = { title: '안건', margin: 40, atRisk: false, holds: true, worstCase: null };
+    const options = ['찬성', '반대'];
+    expect(impactText(base, 0, options)).toBe('무효 처리한 참여자가 없어요.');
+    expect(impactText(base, 12, options)).toBe(
+      '무효 처리한 12명의 표가 모두 지금 결과를 만든 쪽에 들어 있었다고 가정하고 빼도 결과는 같아요.',
+    );
+    expect(
+      impactText(
+        {
+          ...base,
+          atRisk: true,
+          holds: false,
+          worstCase: { result: 'REJECTED', winner: null, votes: 100, needed: 101 },
+        },
+        50,
+        options,
+      ),
+    ).toBe(
+      '무효 처리한 50명의 표가 모두 지금 결과를 만든 쪽에 들어 있었다고 가정하고 빼면 기준에 못 미치게 돼요.',
+    );
+    expect(
+      impactText(
+        {
+          ...base,
+          atRisk: true,
+          holds: false,
+          worstCase: { result: 'ELECTED', winner: 1, votes: 90, needed: null },
+        },
+        50,
+        ['김하늘', '박바다'],
+      ),
+    ).toMatch(/박바다 당선으로 바뀌어요\.$/);
+    expect(impactText({ ...base, holds: null, atRisk: true }, 50, options)).toMatch(
+      /순위 선택은 단계마다 표가 옮겨 가서/,
+    );
   });
 });

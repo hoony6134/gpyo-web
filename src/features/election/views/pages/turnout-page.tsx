@@ -21,7 +21,15 @@ import {
   formatRemaining,
   formatTime,
 } from '@/common/utils';
-import { phaseOf, statusBadge, useElection, useTurnout } from '@/features/election/viewmodels';
+import {
+  LOGIN_GATE_NOTE,
+  electorateWord,
+  isOpenElectorate,
+  phaseOf,
+  statusBadge,
+  useElection,
+  useTurnout,
+} from '@/features/election/viewmodels';
 
 import { QuorumMeter } from '../components';
 
@@ -107,7 +115,7 @@ export function TurnoutPage({ id, signedIn }: TurnoutPage.Props) {
       <div className="flex items-center justify-between gap-3">
         <Pill tone={badge.tone}>{badge.label}</Pill>
         <span className="text-ink-2 text-[13px] leading-[18px]">
-          {refresh ? `${refresh} · ` : ''}
+          {refresh ? `${refresh}, ` : ''}
           {t.updatedAt ? `${formatTime(t.updatedAt)} 기준` : '마감 뒤에 공개'}
         </span>
       </div>
@@ -123,7 +131,7 @@ export function TurnoutPage({ id, signedIn }: TurnoutPage.Props) {
         )}
       </PageTitle>
       <PageLead className="mt-1.5">
-        {formatDateTime(t.closesAt)} 마감{open ? ` · ${formatRemaining(t.closesAt)}` : ''}
+        {formatDateTime(t.closesAt)} 마감{open ? `, ${formatRemaining(t.closesAt)}` : ''}
       </PageLead>
       {!!t.extensions && (
         <Notice tone="accent" className="mt-3">
@@ -140,7 +148,20 @@ export function TurnoutPage({ id, signedIn }: TurnoutPage.Props) {
         </div>
         {t.electorate !== undefined && t.voted !== undefined && (
           <span className="text-ink-2 text-[13px] leading-[18px]">
-            선거인 {formatNumber(t.electorate)}명 중 {formatNumber(t.voted)}명 참여
+            {electorateWord(t)} {formatNumber(t.electorate)}명 중 {formatNumber(t.voted)}명 참여
+            {t.invalid ? (
+              <>
+                <br />
+                무효 처리 {formatNumber(t.invalid)}명을 뺀 유효 참여{' '}
+                {formatNumber(t.valid ?? t.voted - t.invalid)}명으로 계산한 투표율이에요.
+              </>
+            ) : null}
+          </span>
+        )}
+        {isOpenElectorate(t) && (
+          <span className="text-ink-2 text-[13px] leading-[18px] break-words">
+            명부 없이 로그인한 모든 사용자가 참여하는 투표예요. {LOGIN_GATE_NOTE}
+            {t.electorateNote ? ` 전체 학생 수의 출처: ${t.electorateNote}` : ''}
           </span>
         )}
       </Card>

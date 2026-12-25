@@ -18,7 +18,7 @@ export async function saveReceiptImage(title: string, receipt: string): Promise<
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#5A6270';
   ctx.font = font(600, 22);
-  ctx.fillText('지표 · 검증 코드', 48, 76);
+  ctx.fillText('지표 검증 코드', 48, 76);
   ctx.fillStyle = '#171A1F';
   ctx.font = font(700, 30);
   ctx.fillText(title.length > 24 ? `${title.slice(0, 23)}…` : title, 48, 124);

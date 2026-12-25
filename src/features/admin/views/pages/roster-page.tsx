@@ -495,8 +495,13 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                     v{v.version} {i === 0 && <Pill tone="accent">현재</Pill>}
                   </span>
                   <span className="text-ink-2 text-[13px] leading-[18px]">
-                    {formatNumber(v.memberCount)}명{v.summary ? ` · ${v.summary}` : ''} ·{' '}
-                    {formatShort(v.createdAt)}
+                    {formatNumber(v.memberCount)}명, {formatShort(v.createdAt)}에 올림
+                    {v.summary ? (
+                      <>
+                        <br />
+                        {v.summary}
+                      </>
+                    ) : null}
                   </span>
                 </div>
               ))}

@@ -15,7 +15,9 @@ import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatDeadline, formatNumber } from '@/common/utils';
 import {
   type ElectionSummary,
+  electorateWord,
   isOpenBallot,
+  isOpenElectorate,
   localReceiptOf,
   phaseOf,
   statusBadge,
@@ -125,8 +127,9 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
                   </span>
                   <span className="text-ink-2 text-sm leading-5">
                     {turnout?.electorate !== undefined
-                      ? `선거인 ${formatNumber(turnout.electorate)}명, ${ballotLabel(e)}`
+                      ? `${electorateWord(e)} ${formatNumber(turnout.electorate)}명, ${ballotLabel(e)}`
                       : ballotLabel(e)}
+                    {isOpenElectorate(e) ? ', 로그인한 모든 사용자' : ''}
                     {turnout?.extensions ? ' (마감이 연장됐어요)' : ''}
                   </span>
                 </div>
@@ -195,7 +198,7 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
 
       {rest.length > 0 && (
         <>
-          <h2 className="text-ink-2 m-0 mt-7 mb-2.5 text-[15px] font-semibold">예정·종료</h2>
+          <h2 className="text-ink-2 m-0 mt-7 mb-2.5 text-[15px] font-semibold">예정과 종료</h2>
           <Card className="flex flex-col px-5 py-1">
             {rest.map((e) => (
               <RestRow key={e.id} election={e} />
@@ -257,10 +260,10 @@ function RestRow({ election: e }: { election: ElectionSummary }) {
           {phase === 'upcoming'
             ? `${formatDateTime(e.opensAt)} 시작`
             : phase === 'published'
-              ? `${formatDateTime(e.closesAt)} 종료 · 결과 공표`
+              ? `${formatDateTime(e.closesAt)} 종료, 결과 공표`
               : phase === 'ended'
                 ? `${formatDateTime(e.closesAt)} 종료, ${statusBadge(e.status).label}`
-                : `${formatDateTime(e.closesAt)} 종료 · 개표 전`}
+                : `${formatDateTime(e.closesAt)} 종료, 개표 전`}
         </span>
       </div>
       {phase === 'published' ? (

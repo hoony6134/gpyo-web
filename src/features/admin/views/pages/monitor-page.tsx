@@ -31,6 +31,7 @@ import {
   type ElectionStatus,
   MilestoneList,
   endedNotice,
+  isOpenElectorate,
   milestoneProgress,
   milestonesOf,
   phaseOf,
@@ -87,8 +88,14 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
   const phase = phaseOf(state);
   const draft = state === 'DRAFT';
   const quorum = quorumPctOf(status.rules);
-  const { issued, ballots, electorate, trustees } = status;
-  const pct = issued !== null && electorate ? (issued / electorate) * 100 : null;
+  const { issued, ballots, trustees } = status;
+  // 명부 없는 선거: 분모는 관리자가 적은 전체 학생 수이고, 투표율은 무효 처리한 참여자를 뺀 수로 계산한다
+  const openElectorate = isOpenElectorate(status);
+  const electorate =
+    status.electorate ?? (openElectorate ? (status.electorateTotal ?? null) : null);
+  const invalid = status.invalid ?? 0;
+  const counted = issued === null ? null : (status.valid ?? issued);
+  const pct = counted !== null && electorate && !draft ? (counted / electorate) * 100 : null;
   const errorPct =
     issued !== null && ballots !== null && issued > 0
       ? (Math.abs(issued - ballots) / issued) * 100
@@ -100,8 +107,8 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
   const extensions = status.extensions ?? [];
   const ended = endedNotice(state);
   const milestones =
-    issued !== null && electorate
-      ? milestoneProgress(milestonesOf(status.rules), electorate, issued)
+    counted !== null && electorate
+      ? milestoneProgress(milestonesOf(status.rules), electorate, counted)
       : [];
   const closeDiscard = () => {
     setDiscarding(false);
@@ -111,12 +118,20 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
   return (
     <>
       <AdminHeader
-        eyebrow={`${status.title} · ${formatDateTime(status.opensAt)} – ${formatDateTime(status.closesAt)}`}
+        eyebrow={
+          <>
+            {status.title}
+            <br />
+            {formatDateTime(status.opensAt)}부터 {formatDateTime(status.closesAt)}까지
+          </>
+        }
         title={
           // 마감했지만 개표 기준에 못 미쳤으면 개표가 아니라 연장이나 미개표 종결이 다음 일이다
           state === 'CLOSED' && status.quorumMet === false
             ? '개표 기준에 못 미쳤어요'
-            : (headline[state] ?? badge.label)
+            : draft && openBallot
+              ? '설정을 확인하고 확정해 주세요'
+              : (headline[state] ?? badge.label)
         }
         actions={
           <>
@@ -191,7 +206,7 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                     )}
                   >
                     {formatPct(pct)}
-                    {quorum !== null && (pct >= quorum ? ' · 충족' : ' · 미달')}
+                    {quorum !== null && (pct >= quorum ? ', 충족' : ', 미달')}
                   </span>
                 )}
               </div>
@@ -206,7 +221,7 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
           )}
           <div className="grid grid-cols-3 gap-3 max-[520px]:grid-cols-1">
             <StatTile
-              label="선거인"
+              label={openElectorate ? '전체 학생 수' : '선거인'}
               value={electorate === null ? '확정하면 정해져요' : `${formatNumber(electorate)}명`}
             />
             <StatTile
@@ -220,6 +235,15 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
               ? '기명투표라서 표를 낸 사람 수와 표 수를 그대로 세요.'
               : '발급은 투표권을 받은 사람 수, 제출은 투표함에 들어온 기록 수예요.'}
           </span>
+          {openElectorate && (
+            <span className="text-ink-2 text-[13px] leading-[18px] break-words">
+              명부 없이 로그인한 모든 사용자가 참여하는 선거예요.
+              {status.electorateNote ? ` 전체 학생 수의 출처: ${status.electorateNote}` : ''}
+              {invalid > 0
+                ? ` 무효 처리한 참여자가 ${formatNumber(invalid)}명 있어서, 투표율은 유효 참여 ${formatNumber(counted ?? 0)}명으로 계산해요.`
+                : ''}
+            </span>
+          )}
           {status.excluded ? (
             <span className="text-ink-2 text-[13px] leading-[18px]">
               확정한 뒤에 제외한 선거인이 {formatNumber(status.excluded)}명 있어요.
@@ -355,13 +379,21 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                   disabled={!keysReady || action.isPending}
                   onClick={() => setFreezing(true)}
                 >
-                  {action.isPending ? '확정하는 중' : '설정과 명부 확정'}
+                  {action.isPending
+                    ? '확정하는 중'
+                    : openElectorate
+                      ? '설정 확정'
+                      : '설정과 명부 확정'}
                 </Button>
                 <span className="text-ink-2 text-[13px] leading-[18px]">
                   {keysReady
-                    ? openBallot
-                      ? '확정하면 설정과 명부를 고정해요.'
-                      : '확정하면 명부를 고정하고 투표함에 선거를 등록해요.'
+                    ? openElectorate
+                      ? openBallot
+                        ? '확정하면 설정과 전체 학생 수를 고정해요.'
+                        : '확정하면 설정과 전체 학생 수를 고정하고 투표함에 선거를 등록해요.'
+                      : openBallot
+                        ? '확정하면 설정과 명부를 고정해요.'
+                        : '확정하면 명부를 고정하고 투표함에 선거를 등록해요.'
                     : '위원 전원이 공개키를 내야 확정할 수 있어요.'}
                 </span>
               </>
@@ -391,8 +423,12 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
       </div>
       <ConfirmDialog
         open={freezing}
-        title="설정과 명부를 확정할까요?"
-        description="확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요."
+        title={openElectorate ? '설정을 확정할까요?' : '설정과 명부를 확정할까요?'}
+        description={
+          openElectorate
+            ? '확정하면 문항과 규칙, 전체 학생 수를 바꿀 수 없어요. 투표가 시작되면 로그인한 사람은 누구나 한 번 투표할 수 있어요.'
+            : '확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요.'
+        }
         confirmLabel="확정하기"
         onCancel={() => setFreezing(false)}
         onConfirm={() => {

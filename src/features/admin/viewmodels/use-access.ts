@@ -147,6 +147,13 @@ const permissionLabels: Record<string, string> = {
 };
 export const permissionLabel = (permission: string) => permissionLabels[permission] ?? permission;
 
+/** 회수할 수 없는 권한 옆에 적는 이유. 서버가 목록과 함께 알려 준다. */
+export function revokeBlockedHint(code: 'LAST_ORG_ADMIN' | 'LAST_ELECTION_ADMIN'): string {
+  return code === 'LAST_ORG_ADMIN'
+    ? '단체에 남은 관리자가 한 명뿐이라 회수할 수 없어요. 다른 관리자를 먼저 추가해 주세요.'
+    : '이 선거를 관리할 사람이 아무도 남지 않아서 회수할 수 없어요. 다른 관리자를 먼저 추가해 주세요.';
+}
+
 /** 403 은 서버 문장 대신 무엇을 하면 되는지 알려 준다. */
 export function accessErrorMessage(e: unknown): string {
   if (isHttpError(e, 403)) {
@@ -156,6 +163,8 @@ export function accessErrorMessage(e: unknown): string {
     return '이 일을 할 권한이 없어요. 단체 관리자에게 권한을 받아 주세요.';
   }
   if (isHttpError(e, 404)) return '찾지 못했어요. 이미 지워졌거나 바뀌었을 수 있어요.';
+  if (isHttpError(e, 409) && e.code === 'LAST_ELECTION_ADMIN')
+    return revokeBlockedHint('LAST_ELECTION_ADMIN');
   return errorMessage(e);
 }
 

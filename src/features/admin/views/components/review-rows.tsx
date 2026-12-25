@@ -156,7 +156,7 @@ export function DecidedRow({ item }: { item: ReviewItem }) {
       )}
       <span className="text-ink-2 text-[13px] leading-[18px]">
         {item.decidedAt ? formatShort(item.decidedAt) : '—'}
-        {item.decidedBy && ` · ${item.decidedBy}`}
+        {item.decidedBy && `, ${item.decidedBy}`}
       </span>
     </li>
   );

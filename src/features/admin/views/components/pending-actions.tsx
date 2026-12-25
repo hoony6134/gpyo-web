@@ -8,7 +8,7 @@ import { formatDateTime, formatShort } from '@/common/utils';
 import {
   ACTION_REASON_MAX,
   type PendingAction,
-  actionKindLabel,
+  actionTitle,
   actionStatusBadge,
   changeSummary,
   type useDecideAction,
@@ -30,7 +30,7 @@ function ActionRow({ action, decide, showElection }: ActionRow.Props) {
     <li className="border-line flex flex-col gap-3 border-b py-5 last:border-b-0 last:pb-1">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-[15px] font-bold break-words">{actionKindLabel(action.kind)}</span>
+          <span className="text-[15px] font-bold break-words">{actionTitle(action)}</span>
           {showElection && (
             <Link
               to="/admin/elections/$id"
@@ -171,7 +171,9 @@ function ActionRow({ action, decide, showElection }: ActionRow.Props) {
         title={`이 요청을 승인할까요?`}
         description={
           left <= 1
-            ? `승인하면 ${actionKindLabel(action.kind)} 요청이 바로 실행되고 되돌릴 수 없어요.`
+            ? action.change?.op === 'MARK_INVALID' || action.change?.op === 'MARK_VALID'
+              ? `승인하면 ${actionTitle(action)} 요청이 바로 실행돼요.`
+              : `승인하면 ${actionTitle(action)} 요청이 바로 실행되고 되돌릴 수 없어요.`
             : '승인은 되돌릴 수 없어요. 필요한 수가 차면 그때 실행돼요.'
         }
         confirmLabel="승인하기"

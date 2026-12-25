@@ -5,6 +5,7 @@ import {
   type ElectionDetail,
   type ElectionStatus,
   type Extension,
+  type InvalidImpact,
   type Material,
   type Milestone,
   type ResultOutcome,
@@ -86,7 +87,7 @@ export function materialsOf(
   return safeMaterials(option.materials);
 }
 
-/** "비밀투표 · 1명 선택". 문항 유형은 선거 정의와 서버가 준 문항 목록에서 읽는다. */
+/** "비밀투표, 1명 선택". 문항 유형은 선거 정의와 서버가 준 문항 목록에서 읽는다. */
 export function methodLabel(
   detail: Pick<ElectionDetail, 'election' | 'contests' | 'ballotType'>,
 ): string {
@@ -99,7 +100,7 @@ export function methodLabel(
         : detail.contests?.[0]?.type === 'YES_NO'
           ? '찬반'
           : '1명 선택';
-  return `${isOpenBallot(detail) ? '기명투표' : '비밀투표'} · ${kind}`;
+  return `${isOpenBallot(detail) ? '기명투표' : '비밀투표'}, ${kind}`;
 }
 
 /** 기명투표인지. 서버가 알려 주지 않으면 비밀투표다. */
@@ -109,6 +110,59 @@ export const isOpenBallot = (e: { ballotType?: BallotType } | undefined) =>
 /** 기명투표에서 누가 무엇을 보는지. 투표하기 전, 고를 때, 제출하기 전에 같은 말로 알린다. */
 export const OPEN_BALLOT_NOTICE =
   '기명투표예요. 내가 무엇을 골랐는지 이름과 함께 기록돼요. 기록은 개표가 끝난 뒤 선거 관리자만 볼 수 있고, 다른 유권자에게는 공개되지 않아요.';
+
+/** 명부 없이 로그인한 모든 사용자가 참여하는 선거인지 */
+export const isOpenElectorate = (e: { electorateMode?: string | null } | undefined | null) =>
+  e?.electorateMode === 'OPEN';
+
+/** 누가 로그인할 수 있는지. 명부 없는 선거에서 "로그인한 모든 사용자"가 누구인지 알릴 때 쓴다. */
+export const LOGIN_GATE_NOTE = '학번이 인증된 학부생 계정만 로그인할 수 있어요.';
+
+/** 투표율의 분모를 부르는 말 */
+export const electorateWord = (e: { electorateMode?: string | null } | undefined | null) =>
+  isOpenElectorate(e) ? '전체 학생' : '선거인';
+
+/**
+ * 무효 처리한 참여자의 표를 왜 빼지 않는지. 관리 화면과 결과 화면에서 같은 말로 알린다.
+ * 비밀투표는 누구의 표인지 알 수 없어서, 기명투표는 누구를 빼느냐로 결과를 고를 수 없게 하려고 그대로 둔다.
+ */
+export const invalidBallotNote = (openBallot: boolean) =>
+  openBallot
+    ? '무효로 처리해도 이미 낸 표는 빼지 않아요. 누구를 빼느냐에 따라 결과가 달라지는 일을 막기 위해서예요. 그래서 득표는 그대로 두고, 그 표들이 결과를 바꿀 수 있는지를 따져서 알려요.'
+    : '누가 어떤 표를 냈는지 알 수 없게 만든 투표라서 무효 처리한 사람의 표만 골라 뺄 수 없어요. 그래서 득표는 그대로 두고, 그 표들이 결과를 바꿀 수 있는지를 따져서 알려요.';
+
+const people = (n: number) => `${n.toLocaleString('ko-KR')}명`;
+
+/**
+ * 무효 처리한 참여자의 표가 한 문항에 미치는 영향을 한 문장으로.
+ * options 는 그 문항의 선택지 이름, invalid 는 무효 처리한 사람 수.
+ */
+export function impactText(c: InvalidImpact, invalid: number, options: string[]): string {
+  if (invalid === 0) return '무효 처리한 참여자가 없어요.';
+  const margin = `${c.margin.toLocaleString('ko-KR')}표`;
+  if (c.holds === null)
+    return c.atRisk
+      ? `무효 처리한 ${people(invalid)}이 표 차이 ${margin}와 같거나 많아요. 순위 선택은 단계마다 표가 옮겨 가서 결과가 바뀔 수 있어요.`
+      : `무효 처리한 ${people(invalid)}이 표 차이 ${margin}보다 적어요.`;
+  if (c.holds)
+    return `무효 처리한 ${people(invalid)}의 표가 모두 지금 결과를 만든 쪽에 들어 있었다고 가정하고 빼도 결과는 같아요.`;
+  const worst = c.worstCase;
+  const name = worst && worst.winner !== null ? (options[worst.winner] ?? '') : '';
+  const becomes = !worst
+    ? '결과가 달라져요'
+    : worst.result === 'TIE'
+      ? '동률이 돼요'
+      : worst.result === 'ELECTED'
+        ? `${name} 당선으로 바뀌어요`
+        : worst.result === 'PASSED'
+          ? '기준을 넘게 돼요'
+          : worst.result === 'REJECTED'
+            ? '기준에 못 미치게 돼요'
+            : worst.result === 'NO_MAJORITY'
+              ? '당선 기준을 넘는 후보가 없게 돼요'
+              : '결과가 달라져요';
+  return `무효 처리한 ${people(invalid)}의 표가 모두 지금 결과를 만든 쪽에 들어 있었다고 가정하고 빼면 ${becomes}.`;
+}
 
 /** 가장 최근 연장. 연장한 적이 없으면 null */
 export const lastExtension = (e: { extensions?: Extension[] } | undefined): Extension | null =>
@@ -135,7 +189,8 @@ export function endedNotice(status: ElectionStatus): { title: string; lead: stri
 export function votersToQuorum(t: Turnout): number | null {
   if (t.quorumPct === null || t.quorumMet || t.electorate === undefined || t.voted === undefined)
     return null;
-  return Math.max(0, Math.ceil((t.electorate * t.quorumPct) / 100) - t.voted);
+  // 명부 없는 선거는 무효 처리한 참여자를 뺀 수로 견준다
+  return Math.max(0, Math.ceil((t.electorate * t.quorumPct) / 100) - (t.valid ?? t.voted));
 }
 
 export const MAX_MILESTONES = 5;

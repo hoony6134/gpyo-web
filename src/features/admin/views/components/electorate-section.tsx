@@ -90,6 +90,8 @@ export function ElectorateSection({ id, title }: ElectorateSection.Props) {
   const [q, setQ] = useState('');
   const [offset, setOffset] = useState(0);
   const [full, setFull] = useState(false);
+  // 명부는 길어서 접어 두고, 볼 때만 편다
+  const [listed, setListed] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
   const [draft, setDraft] = useState({ studentId: '', name: '', category: '' });
   const search = useSettled(q.trim());
@@ -288,6 +290,22 @@ export function ElectorateSection({ id, title }: ElectorateSection.Props) {
       {mode && mode.op !== 'UPDATE' && mode.op !== 'REMOVE' && form(mode)}
 
       {data?.snapshot && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="self-start"
+          aria-expanded={listed}
+          onClick={() => setListed(!listed)}
+        >
+          {listed ? '명부 접기' : '명부 보기'}
+        </Button>
+      )}
+      {data?.snapshot && !listed && data.rosterHash && (
+        <span className="text-ink-2 text-[13px] leading-[18px] break-all">
+          명부 해시 {data.rosterHash}
+        </span>
+      )}
+      {data?.snapshot && listed && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <TextField

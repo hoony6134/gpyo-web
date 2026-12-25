@@ -92,7 +92,7 @@ export function countsSummary(election: ElectionJson, counts: number[][]): strin
     .map((row, k) => {
       const contest = election.contests[k];
       if (!contest || !isRankedContest(contest))
-        return row.map((n, o) => `${contest?.options[o] ?? o + 1} ${n}`).join(' · ');
+        return row.map((n, o) => `${contest?.options[o] ?? o + 1} ${n}`).join(', ');
       const firsts = contest.options.map((label, o) => {
         const n = row.reduce(
           (sum, c, cell) => sum + (cellRanking(contest, cell)[0] === o ? c : 0),
@@ -100,7 +100,7 @@ export function countsSummary(election: ElectionJson, counts: number[][]): strin
         );
         return `${label} ${n}`;
       });
-      return `1순위 기준 ${firsts.join(' · ')}`;
+      return `1순위 기준 ${firsts.join(', ')}`;
     })
     .join(' / ');
 }

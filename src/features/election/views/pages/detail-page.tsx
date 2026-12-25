@@ -22,11 +22,13 @@ import {
   formatRemaining,
 } from '@/common/utils';
 import {
+  LOGIN_GATE_NOTE,
   OPEN_BALLOT_NOTICE,
   TokenUnavailableError,
   endedNotice,
   isAbstain,
   isOpenBallot,
+  isOpenElectorate,
   lastExtension,
   materialsOf,
   methodLabel,
@@ -70,6 +72,7 @@ export function DetailPage({ id }: DetailPage.Props) {
   const extended = lastExtension(detail);
   const ended = endedNotice(status);
   const myChoices = mine.data?.choices ?? null;
+  const openElectorate = isOpenElectorate(detail);
 
   const start = () =>
     openBallot
@@ -139,15 +142,24 @@ export function DetailPage({ id }: DetailPage.Props) {
               .join(', ')}
           </InfoRow>
         )}
-        <InfoRow label="내 선거권">
-          {me.eligible ? (
-            <span className="text-positive flex items-center justify-end gap-1.5">
-              <CheckBadge /> 명부에 있어요
-            </span>
-          ) : (
-            <span className="text-warning">명부에 없어요</span>
-          )}
-        </InfoRow>
+        {openElectorate ? (
+          <>
+            <InfoRow label="투표할 수 있는 사람">로그인한 모든 사용자</InfoRow>
+            {detail.electorateTotal != null && (
+              <InfoRow label="전체 학생 수">{formatNumber(detail.electorateTotal)}명</InfoRow>
+            )}
+          </>
+        ) : (
+          <InfoRow label="내 선거권">
+            {me.eligible ? (
+              <span className="text-positive flex items-center justify-end gap-1.5">
+                <CheckBadge /> 명부에 있어요
+              </span>
+            ) : (
+              <span className="text-warning">명부에 없어요</span>
+            )}
+          </InfoRow>
+        )}
         {extended && (
           <InfoRow label="원래 마감">
             {formatDateTime(detail.extensions![0].previousClosesAt)}
@@ -166,6 +178,15 @@ export function DetailPage({ id }: DetailPage.Props) {
           </InfoRow>
         )}
       </Card>
+
+      {openElectorate && (
+        <p className="text-ink-2 m-0 mt-3 px-1 text-[13px] leading-[18px] break-words">
+          선거인 명부 없이 진행하는 투표예요. {LOGIN_GATE_NOTE} 한 사람은 한 번만 참여할 수 있고,
+          참여하면 학번과 이름이 참여 기록에 남아요. 마감한 뒤 선거관리 기구가 자격이 없는 참여를
+          무효로 처리할 수 있어요.
+          {detail.electorateNote ? ` 전체 학생 수의 출처: ${detail.electorateNote}` : ''}
+        </p>
+      )}
 
       {election.contests.map((contest, k) => (
         <section key={k}>

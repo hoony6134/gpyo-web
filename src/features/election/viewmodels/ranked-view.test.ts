@@ -150,7 +150,7 @@ describe('순위 선택 문항이 있는 선거', () => {
 
   it('다시 집계한 값을 한 줄로 줄인다: 순위 선택은 1순위 표만 센 값으로', () => {
     expect(countsSummary(election, [counts(contest, ballots), [7, 5]])).toBe(
-      '1순위 기준 김하늘 4 · 박바다 3 · 이산들 3 · 최구름 1 / 찬성 7 · 반대 5',
+      '1순위 기준 김하늘 4, 박바다 3, 이산들 3, 최구름 1 / 찬성 7, 반대 5',
     );
   });
 
@@ -160,11 +160,11 @@ describe('순위 선택 문항이 있는 선거', () => {
         election: { contests: [c] } as ElectionJson,
         contests: type ? [{ title: '', type, options: [] }] : undefined,
       });
-    expect(one(contest, 'RANKED')).toBe('비밀투표 · 순위 선택');
-    expect(one(contest)).toBe('비밀투표 · 순위 선택');
-    expect(one({ options: ['찬성', '반대'] }, 'YES_NO')).toBe('비밀투표 · 찬반');
-    expect(one({ options: ['김하늘', '박바다'] }, 'SINGLE')).toBe('비밀투표 · 1명 선택');
-    expect(methodLabel({ election, contests: undefined })).toBe('비밀투표 · 2개 문항');
+    expect(one(contest, 'RANKED')).toBe('비밀투표, 순위 선택');
+    expect(one(contest)).toBe('비밀투표, 순위 선택');
+    expect(one({ options: ['찬성', '반대'] }, 'YES_NO')).toBe('비밀투표, 찬반');
+    expect(one({ options: ['김하늘', '박바다'] }, 'SINGLE')).toBe('비밀투표, 1명 선택');
+    expect(methodLabel({ election, contests: undefined })).toBe('비밀투표, 2개 문항');
   });
 
   it('공표된 결과에서 동률을 푼 순서만 꺼낸다', () => {

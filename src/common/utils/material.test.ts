@@ -59,10 +59,10 @@ describe('참고 자료', () => {
       '정책자료집',
     );
     expect(materialText({ kind: 'POSTER', title: '김하늘 포스터', url: policy.url })).toBe(
-      '포스터 · 김하늘 포스터',
+      '포스터: 김하늘 포스터',
     );
     expect(materialText({ kind: 'OTHER', title: '공약 영상', url: policy.url })).toBe(
-      '기타 자료 · 공약 영상',
+      '기타 자료: 공약 영상',
     );
   });
 });
