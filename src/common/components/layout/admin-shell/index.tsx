@@ -44,6 +44,14 @@ export function AdminShell({ items, footer, children }: AdminShell.Props) {
             }}
           >
             {item.label}
+            {!!item.badge && (
+              <span
+                aria-label={`대기 ${item.badge}건`}
+                className="bg-negative ml-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[5px] text-[11px] leading-none font-bold text-white min-[761px]:ml-auto"
+              >
+                {item.badge > 99 ? '99+' : item.badge}
+              </span>
+            )}
           </Link>
         ))}
         {footer && (
@@ -61,7 +69,8 @@ export function AdminShell({ items, footer, children }: AdminShell.Props) {
 }
 
 export namespace AdminShell {
-  export type Item = { label: string; link: LinkProps; exact?: boolean };
+  /** badge: 처리할 일이 있으면 그 건수. 0 이거나 없으면 배지를 그리지 않는다 */
+  export type Item = { label: string; link: LinkProps; exact?: boolean; badge?: number };
   export type Props = { items: Item[]; footer?: ReactNode; children: ReactNode };
 }
 

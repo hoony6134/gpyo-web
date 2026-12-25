@@ -4,9 +4,11 @@ import { Link } from '@tanstack/react-router';
 
 import { AdminShell, Button, buttonClass, toast } from '@/common/components';
 import { errorMessage } from '@/common/lib';
+import { useApprovalsWaiting } from '@/features/admin/viewmodels';
 import { checkForUpdate } from '@/features/pwa/viewmodels';
 
-const items: AdminShell.Item[] = [
+
+const baseItems: AdminShell.Item[] = [
   { label: '홈', link: { to: '/admin' }, exact: true },
   { label: '선거', link: { to: '/admin/elections' } },
   { label: '명단', link: { to: '/admin/roster' } },
@@ -16,6 +18,11 @@ const items: AdminShell.Item[] = [
 ];
 
 export function AdminLayout({ userName, roleLabel, children }: AdminLayout.Props) {
+  // 수동 승인 메뉴의 배지: 심사를 기다리는 이의신청과 승인을 기다리는 요청의 수
+  const waiting = useApprovalsWaiting();
+  const items = baseItems.map((item) =>
+    item.label === '수동 승인' ? { ...item, badge: waiting } : item,
+  );
   const [checking, setChecking] = useState(false);
   const check = async () => {
     setChecking(true);

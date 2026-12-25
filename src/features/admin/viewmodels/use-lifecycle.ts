@@ -23,6 +23,7 @@ import {
 } from '@/features/admin/models';
 
 import { otherApproversOf } from './election-form';
+import { groupByElection, useReviewInbox } from './use-requests';
 
 export {
   type ActionChange,
@@ -460,6 +461,16 @@ export function useActionInbox() {
     retry,
     refetchInterval: 60_000,
   });
+}
+
+/** 수동 승인 화면에서 처리를 기다리는 일의 수: 심사할 이의신청과 승인을 기다리는 요청. 볼 권한이 없으면 0 */
+export function useApprovalsWaiting(): number {
+  const reviews = useReviewInbox();
+  const actions = useActionInbox();
+  return (
+    groupByElection(reviews.data ?? []).reduce((n, g) => n + g.pending.length, 0) +
+    (actions.data ?? []).filter((a) => a.status === 'PENDING').length
+  );
 }
 
 export type ActionDecision =
