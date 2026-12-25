@@ -1,8 +1,10 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { Link } from '@tanstack/react-router';
 
-import { AdminShell, buttonClass } from '@/common/components';
+import { AdminShell, Button, buttonClass, toast } from '@/common/components';
+import { errorMessage } from '@/common/lib';
+import { checkForUpdate } from '@/features/pwa/viewmodels';
 
 const items: AdminShell.Item[] = [
   { label: '홈', link: { to: '/admin' }, exact: true },
@@ -13,6 +15,20 @@ const items: AdminShell.Item[] = [
 ];
 
 export function AdminLayout({ userName, roleLabel, children }: AdminLayout.Props) {
+  const [checking, setChecking] = useState(false);
+  const check = async () => {
+    setChecking(true);
+    try {
+      const result = await checkForUpdate();
+      if (result === 'latest') toast('최신 버전이에요');
+      else if (result === 'unavailable')
+        toast('이 브라우저에서는 확인할 수 없어요. 새로 고침해 주세요.');
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setChecking(false);
+    }
+  };
   return (
     <AdminShell
       items={items}
@@ -26,6 +42,9 @@ export function AdminLayout({ userName, roleLabel, children }: AdminLayout.Props
           <Link to="/" className={buttonClass({ variant: 'secondary', size: 'sm' })}>
             ← 투표로 돌아가기
           </Link>
+          <Button variant="secondary" size="sm" disabled={checking} onClick={check}>
+            {checking ? '확인하는 중이에요' : '업데이트 확인'}
+          </Button>
         </>
       }
     >
