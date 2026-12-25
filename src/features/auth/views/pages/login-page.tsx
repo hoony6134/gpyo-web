@@ -86,6 +86,16 @@ export function LoginPage({ next }: LoginPage.Props) {
         )}
         <p className="text-ink-2 m-0 text-center text-[13px] leading-[18px]">
           학번이 인증된 학부생 계정만 사용할 수 있어요.
+          <br />
+          계속하면{' '}
+          <Link to="/terms" className="text-ink-2 underline">
+            이용약관
+          </Link>
+          과{' '}
+          <Link to="/privacy" className="text-ink-2 underline">
+            개인정보처리방침
+          </Link>
+          에 동의하게 돼요.
         </p>
       </BottomCta>
     </VoterShell>
