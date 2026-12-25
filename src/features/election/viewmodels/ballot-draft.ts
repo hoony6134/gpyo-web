@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-import { type PreparedBallot } from '@/features/election/models';
+import { type Choice, type PreparedBallot } from '@/features/election/models';
 
 // 고른 내용과 아직 내지 않은 표는 메모리에만 둔다. 새로 고치면 사라진다.
-type Draft = { choices: (number | null)[]; prepared: PreparedBallot | null };
+type Draft = { choices: (Choice | null)[]; prepared: PreparedBallot | null };
 
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();

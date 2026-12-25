@@ -1,7 +1,7 @@
 import { AlertBadge, Button, CheckBadge, Notice, Spinner } from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { formatNumber } from '@/common/utils';
-import { type ElectionJson, useBoardCheck } from '@/features/election/viewmodels';
+import { type ElectionJson, countsSummary, useBoardCheck } from '@/features/election/viewmodels';
 
 /**
  * "결과 직접 검증하기". 투표함에서 게시판을 내려받아 이 브라우저에서 처음부터 다시 검증한다.
@@ -39,13 +39,7 @@ export function BoardCheckPanel({
                   title: report.published
                     ? '다시 집계한 결과가 발표와 같아요'
                     : '다시 집계한 결과가 게시판과 같아요',
-                  desc: report.counts
-                    .map((row, k) =>
-                      row
-                        .map((n, o) => `${election.contests[k]?.options[o] ?? o + 1} ${n}`)
-                        .join(' · '),
-                    )
-                    .join(' / '),
+                  desc: countsSummary(election, report.counts),
                 }
               : {
                   title: '아직 개표 전이에요',

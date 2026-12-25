@@ -15,6 +15,8 @@ export function OptionCard({
   checked,
   onChange,
   materials = [],
+  disabled = false,
+  hint,
 }: OptionCard.Props) {
   const abstain = isAbstain(label);
   return (
@@ -23,6 +25,7 @@ export function OptionCard({
         'rounded-[18px] border-2',
         'has-[:focus-visible]:outline-focus has-[:focus-visible]:outline-[3px]',
         checked ? 'border-accent bg-accent-tint' : 'border-line-strong',
+        disabled && 'bg-bg',
       )}
     >
       <label className="relative flex items-center gap-3.5 p-[18px]">
@@ -32,26 +35,36 @@ export function OptionCard({
           value={value}
           checked={checked}
           onChange={onChange}
-          className="absolute inset-0 m-0 size-full cursor-pointer opacity-0"
+          disabled={disabled}
+          className="absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
         />
-        {!abstain && (
-          <span className="bg-chip flex size-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold">
+        {!abstain && number !== undefined && (
+          <span
+            className={cn(
+              'bg-chip flex size-11 shrink-0 items-center justify-center rounded-xl text-lg font-bold',
+              disabled && 'text-ink-2',
+            )}
+          >
             {number}
           </span>
         )}
-        <span
-          className={cn(
-            'min-w-0 flex-1',
-            abstain ? 'text-[17px] font-semibold' : 'text-lg font-bold',
-          )}
-        >
-          {label}
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span
+            className={cn(
+              abstain || number === undefined ? 'text-[17px] font-semibold' : 'text-lg font-bold',
+              disabled && 'text-ink-2',
+            )}
+          >
+            {label}
+          </span>
+          {hint && <span className="text-ink-2 text-[13px] leading-[18px]">{hint}</span>}
         </span>
         <span
           aria-hidden="true"
           className={cn(
             'box-border size-6 shrink-0 rounded-full border-2',
             checked ? 'border-accent bg-accent shadow-[inset_0_0_0_5px_#fff]' : 'border-knob',
+            disabled && 'opacity-40',
           )}
         />
       </label>
@@ -65,10 +78,15 @@ export namespace OptionCard {
     name: string;
     value: number;
     label: string;
-    number: number;
+    /** 기호. 후보가 아닌 선택지(비워 두기 등)에는 주지 않는다 */
+    number?: number;
     checked: boolean;
     onChange: () => void;
     /** 후보의 참고 자료 링크 */
     materials?: Material[];
+    /** 고를 수 없는 선택지 */
+    disabled?: boolean;
+    /** 이름 아래에 붙이는 한 줄 설명 */
+    hint?: string;
   };
 }

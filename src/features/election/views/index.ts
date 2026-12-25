@@ -7,4 +7,4 @@ export { NotEligiblePage } from './pages/not-eligible-page';
 export { ResultPage } from './pages/result-page';
 export { TurnoutPage } from './pages/turnout-page';
 export { VerifyPage } from './pages/verify-page';
-export { BoardCheckPanel, QuorumMeter } from './components';
+export { BoardCheckPanel, QuorumMeter, RankedResult } from './components';

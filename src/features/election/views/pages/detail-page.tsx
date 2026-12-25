@@ -23,7 +23,6 @@ import {
 } from '@/common/utils';
 import {
   TokenUnavailableError,
-  hasRankedContest,
   isAbstain,
   materialsOf,
   methodLabel,
@@ -59,7 +58,6 @@ export function DetailPage({ id }: DetailPage.Props) {
   const badge = statusBadge(status);
   const turnout = turnoutQuery.data?.state === 'ok' ? turnoutQuery.data.turnout : null;
   const quorum = quorumPctOf(detail.rules);
-  const ranked = hasRankedContest(detail);
 
   const start = () =>
     issue.mutate(undefined, {
@@ -174,10 +172,6 @@ export function DetailPage({ id }: DetailPage.Props) {
         ) : phase === 'counting' ? (
           <Button block disabled>
             개표를 기다리고 있어요
-          </Button>
-        ) : ranked ? (
-          <Button block disabled>
-            순위 투표는 준비 중이에요
           </Button>
         ) : local.receipt ? (
           <>

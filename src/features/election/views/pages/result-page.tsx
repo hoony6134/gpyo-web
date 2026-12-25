@@ -11,14 +11,17 @@ import {
 import { errorMessage, isHttpError } from '@/common/lib';
 import { cn, formatNumber, formatPct } from '@/common/utils';
 import {
+  isRankedContest,
   outcomeHeadline,
   quorumPctOf,
+  rankedOrderOf,
+  rankedReport,
   statusBadge,
   useElection,
   useResult,
 } from '@/features/election/viewmodels';
 
-import { BoardCheckPanel, QueryState } from '../components';
+import { BoardCheckPanel, QueryState, RankedResult } from '../components';
 
 const pctOf = (n: number, total: number) => (total > 0 ? (n / total) * 100 : 0);
 
@@ -77,6 +80,20 @@ export function ResultPage({ id }: ResultPage.Props) {
         const counts = result.counts[k] ?? [];
         const total = counts.reduce((a, b) => a + b, 0);
         const top = Math.max(...counts, 0);
+        const ranked = isRankedContest(contest)
+          ? rankedReport(contest, counts, rankedOrderOf(result.outcome, k))
+          : null;
+        if (ranked)
+          return (
+            <Card key={k} className={cn('flex flex-col gap-4', k === 0 ? 'mt-5' : 'mt-3')}>
+              {election.contests.length > 1 && (
+                <span className="text-ink-2 text-[13px] leading-[18px] font-semibold">
+                  {contest.title || `문항 ${k + 1}`}
+                </span>
+              )}
+              <RankedResult report={ranked} />
+            </Card>
+          );
         return (
           <Card key={k} className={cn('flex flex-col gap-5', k === 0 ? 'mt-5' : 'mt-3')}>
             {election.contests.length > 1 && (

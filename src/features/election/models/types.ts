@@ -85,10 +85,10 @@ export type ElectionInfo = {
   contests?: {
     title: string;
     type: string;
+    /** 순위 선택 문항의 설정. 같은 값이 선거 정의(`election.contests[]`)에도 들어 있다. */
+    ranked?: unknown;
     options: { label: string; number: number | null; materials?: Material[] }[];
   }[];
-  /** 규약에는 아직 없다. 서버가 주면 순위 투표 문항을 구분하는 데 쓴다. */
-  contestTypes?: ContestType[];
 };
 
 /** 확정된 선거. 유권자 화면은 이 모양만 다룬다. */
@@ -113,6 +113,7 @@ export type Turnout = {
 
 /** GET /elections/:id/result */
 export type ElectionResult = {
+  /** [문항][칸] 득표. 칸은 단일 선택·찬반이면 선택지, 순위 선택이면 순위 조합이다. */
   counts: number[][];
   outcome: unknown;
   electorate: number;

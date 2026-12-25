@@ -6,6 +6,7 @@ import { env } from '@/common/lib';
 import { downloadText } from '@/common/utils';
 import {
   type BallotAudit,
+  type Choice,
   type ElectionDetail,
   type StoredReceipt,
   type VotingToken,
@@ -69,7 +70,7 @@ export function useIssueToken(detail: ElectionDetail | undefined) {
 }
 
 /** 고른 내용으로 표를 만들어 메모리에 둔다. */
-export function prepareDraft(detail: ElectionDetail, choices: number[]) {
+export function prepareDraft(detail: ElectionDetail, choices: Choice[]) {
   const token = voteStore.getToken(detail.election.id);
   if (!token) throw new TokenUnavailableError();
   const prepared = prepareBallot(detail.election, token, choices);
