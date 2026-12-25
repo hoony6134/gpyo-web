@@ -13,14 +13,23 @@ import {
 import { errorMessage } from '@/common/lib';
 import { cn, formatNumber, formatPct } from '@/common/utils';
 import { useAdminStatus, useElectionAction } from '@/features/admin/viewmodels';
-import { BoardCheckPanel, phaseOf, quorumPctOf, useElection } from '@/features/election';
+import {
+  type ElectionStatus,
+  BoardCheckPanel,
+  phaseOf,
+  quorumPctOf,
+  useElectionInfo,
+} from '@/features/election';
 
 import { StatTile } from '../components';
 
 type StepState = 'done' | 'current' | 'todo';
 
+const count = (n: number | null | undefined) => (n == null ? '—' : formatNumber(n));
+
 export function TallyPage({ id }: TallyPage.Props) {
-  const detail = useElection(id).data;
+  // 게시판 검증에는 확정된 선거 정보(ElectionJson)와 투표함 주소가 필요하다
+  const info = useElectionInfo(id).data;
   const statusQuery = useAdminStatus(id);
   const action = useElectionAction(id);
   const status = statusQuery.data;
@@ -28,17 +37,21 @@ export function TallyPage({ id }: TallyPage.Props) {
   const trustees = status?.trustees ?? [];
   const submitted = trustees.filter((t) => t.decryptionSubmitted).length;
   const allIn = trustees.length > 0 && submitted === trustees.length;
-  const state = detail?.status;
+  const state = status?.status as ElectionStatus | undefined;
   const closed = !!state && phaseOf(state) !== 'open' && phaseOf(state) !== 'upcoming';
-  const tallied = state === 'TALLIED' || state === 'PUBLISHED' || state === 'CONFIRMED';
-  const published = state === 'PUBLISHED' || state === 'CONFIRMED';
-  const quorum = quorumPctOf(detail?.rules);
-  const pct = status?.electorate ? (status.issued / status.electorate) * 100 : null;
+  const tallied = state === 'TALLIED' || state === 'PUBLISHED';
+  const published = state === 'PUBLISHED';
+  const quorum = quorumPctOf(status?.rules);
+  const issued = status?.issued ?? null;
+  const ballots = status?.ballots ?? null;
+  const electorate = status?.electorate ?? null;
+  const pct = issued !== null && electorate ? (issued / electorate) * 100 : null;
   const quorumMet = quorum === null || (pct !== null && pct >= quorum);
   const errorPct =
-    status && status.issued > 0
-      ? (Math.abs(status.issued - status.ballots) / status.issued) * 100
+    issued !== null && ballots !== null && issued > 0
+      ? (Math.abs(issued - ballots) / issued) * 100
       : null;
+  const errorLimit = status?.rules.errorLimitPct ?? null;
 
   const steps: { title: string; desc: string; state: StepState }[] = [
     {
@@ -75,7 +88,7 @@ export function TallyPage({ id }: TallyPage.Props) {
   return (
     <>
       <AdminHeader
-        eyebrow={`${detail?.election.title ?? '선거'} · 개표`}
+        eyebrow={`${status?.title ?? '선거'} · 개표`}
         title={
           published
             ? '결과를 공표했어요'
@@ -83,7 +96,7 @@ export function TallyPage({ id }: TallyPage.Props) {
               ? '결과를 공표할 수 있어요'
               : closed && allIn
                 ? '집계할 수 있어요'
-                : !detail || !status
+                : !status
                   ? '개표'
                   : closed
                     ? `개표 위원 ${trustees.length - submitted}명이 더 필요해요`
@@ -161,36 +174,29 @@ export function TallyPage({ id }: TallyPage.Props) {
           <Card tone="admin" as="section" className="flex flex-col gap-4">
             <SectionTitle>오차</SectionTitle>
             <div className="grid grid-cols-3 gap-3 max-[520px]:grid-cols-1">
+              <StatTile label="발급 / 제출" value={`${count(issued)} / ${count(ballots)}`} />
               <StatTile
-                label="발급 / 제출"
-                value={
-                  status ? `${formatNumber(status.issued)} / ${formatNumber(status.ballots)}` : '—'
-                }
-              />
-              <StatTile
-                label={`오차율${detail?.rules?.errorLimitPct != null ? ` (한도 ${formatPct(detail.rules.errorLimitPct)})` : ''}`}
+                label={`오차율${errorLimit !== null ? ` (한도 ${formatPct(errorLimit)})` : ''}`}
                 value={errorPct !== null ? formatPct(errorPct) : '—'}
                 tone={
-                  errorPct !== null &&
-                  detail?.rules?.errorLimitPct != null &&
-                  errorPct > detail.rules.errorLimitPct
+                  errorPct !== null && errorLimit !== null && errorPct > errorLimit
                     ? 'warning'
                     : 'neutral'
                 }
               />
               <StatTile
                 label="선거인"
-                value={status?.electorate ? `${formatNumber(status.electorate)}명` : '—'}
+                value={electorate !== null ? `${formatNumber(electorate)}명` : '—'}
               />
             </div>
           </Card>
 
-          {detail && (
+          {info?.election && (
             <Card tone="admin" as="section" className="flex flex-col gap-4">
               <SectionTitle>투표함 무결성</SectionTitle>
               <BoardCheckPanel
-                election={detail.election}
-                boxUrl={detail.boxUrl}
+                election={info.election}
+                boxUrl={info.boxUrl}
                 label="게시판 직접 검증하기"
               />
             </Card>
@@ -223,10 +229,10 @@ export function TallyPage({ id }: TallyPage.Props) {
             {trustees.map((t) => (
               <div key={t.userId} className="flex items-center gap-3">
                 <span className="bg-accent-soft text-accent-strong flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold">
-                  {(t.name ?? '').slice(0, 1) || t.index + 1}
+                  {t.index + 1}
                 </span>
-                <span className="min-w-0 flex-1 text-[15px] font-semibold">
-                  {t.name ?? t.userId}
+                <span className="min-w-0 flex-1 text-[15px] font-semibold break-words">
+                  {t.name}
                 </span>
                 <Pill tone={t.decryptionSubmitted ? 'positive' : 'neutral'}>
                   {t.decryptionSubmitted ? '제출함' : '기다리는 중'}
@@ -235,15 +241,18 @@ export function TallyPage({ id }: TallyPage.Props) {
             ))}
           </Card>
           <Card tone="admin" as="section" className="flex flex-col gap-3">
-            <Link
-              to="/elections/$id/trustee"
-              params={{ id }}
-              className={buttonClass({ size: 'sm', block: true })}
-            >
-              내 부분 복호화 제출하기
-            </Link>
+            {info?.me.trustee && (
+              <Link
+                to="/elections/$id/trustee"
+                params={{ id }}
+                className={buttonClass({ size: 'sm', block: true })}
+              >
+                내 부분 복호화 제출하기
+              </Link>
+            )}
             <span className="text-ink-2 text-[13px] leading-[18px]">
-              위원 한 명이라도 키를 잃으면 개표할 수 없어요.
+              위원은 각자 개표 위원 화면에서 비밀키 파일로 제출해요. 한 명이라도 키를 잃으면 개표할
+              수 없어요.
             </span>
           </Card>
         </aside>

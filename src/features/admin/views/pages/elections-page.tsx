@@ -7,7 +7,9 @@ import { statusBadge, useElections } from '@/features/election';
 
 /** 선거 목록. 눌러서 진행 현황으로 간다. */
 export function ElectionsPage() {
-  const { data, isPending, isError, error } = useElections();
+  const { data: all, isPending, isError, error } = useElections();
+  // 관리 권한이 있는 선거만. 내가 선거인이거나 개표 위원일 뿐인 선거는 투표 화면에서 본다.
+  const data = all?.filter((e) => e.canManage);
   return (
     <>
       <AdminHeader

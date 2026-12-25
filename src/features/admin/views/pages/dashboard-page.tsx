@@ -17,17 +17,12 @@ import { AdminTable, Td } from '../components';
 const todoOf = (status: ElectionStatus): string | null => {
   switch (status) {
     case 'DRAFT':
-    case 'ROSTER_REVIEW':
       return '위원 지정·확정';
     case 'CLOSED':
-    case 'TALLY_READY':
-    case 'EXTENSION_PENDING':
-    case 'TALLY_HELD':
       return '개표';
     case 'TALLIED':
       return '결과 공표';
     case 'PUBLISHED':
-    case 'CONFIRMED':
       return '개표 기록';
     default:
       return null;
@@ -35,26 +30,29 @@ const todoOf = (status: ElectionStatus): string | null => {
 };
 
 const turnoutOf = (s: AdminStatus | undefined) =>
-  s && s.electorate ? (s.issued / s.electorate) * 100 : null;
+  s && s.electorate && s.issued !== null ? (s.issued / s.electorate) * 100 : null;
 
 export function DashboardPage({ version }: DashboardPage.Props) {
   const { data, isPending, isError, error } = useElections();
-  const list = data ?? [];
-  const live = list.filter((e) => phaseOf(e.status) !== 'upcoming');
-  const statuses = useAdminStatuses(live.map((e) => e.id));
+  // 목록에는 내가 선거인이거나 개표 위원일 뿐인 선거도 섞여 온다. 진행 현황은 관리 권한이 있는 선거만 볼 수 있다.
+  const list = (data ?? []).filter((e) => e.canManage);
+  const statuses = useAdminStatuses(list.map((e) => e.id));
 
   const open = list.filter((e) => phaseOf(e.status) === 'open');
   const totals = open.reduce(
     (acc, e) => {
       const s = statuses.get(e.id);
-      return s?.electorate
+      return s?.electorate && s.issued !== null
         ? { issued: acc.issued + s.issued, electorate: acc.electorate + s.electorate }
         : acc;
     },
     { issued: 0, electorate: 0 },
   );
-  const trustees = [...statuses.values()].flatMap((s) => s.trustees);
-  const waitingTally = list.filter((e) => ['CLOSED', 'TALLY_READY'].includes(e.status));
+  // 아직 확정하지 않은 선거에서 공개키를 기다리는 위원
+  const trustees = list
+    .filter((e) => e.status === 'DRAFT')
+    .flatMap((e) => statuses.get(e.id)?.trustees ?? []);
+  const waitingTally = list.filter((e) => e.status === 'CLOSED');
 
   return (
     <>
@@ -102,20 +100,18 @@ export function DashboardPage({ version }: DashboardPage.Props) {
             ? `${formatNumber(totals.issued)} / ${formatNumber(totals.electorate)}명`
             : '진행 중인 선거가 없어요'}
         </StatCard>
-        <StatCard label="처리할 이의신청" value="—">
-          <Link to="/admin/approvals" className="text-accent font-semibold no-underline">
-            수동 승인으로 이동
-          </Link>
+        <StatCard label="개표를 기다리는 선거" value={formatNumber(waitingTally.length)}>
+          마감 후 위원 전원의 복호화가 필요해요
         </StatCard>
         <StatCard
-          label="개표 위원 준비"
+          label="초안의 위원 공개키"
           value={
             trustees.length
               ? `${trustees.filter((t) => t.keySubmitted).length} / ${trustees.length}`
               : '—'
           }
         >
-          전원 필요
+          전원이 내야 확정할 수 있어요
         </StatCard>
       </div>
 
@@ -170,7 +166,7 @@ function ElectionRow({ election: e, status }: { election: ElectionSummary; statu
           <span className="text-ink-2">시작 전</span>
         ) : pct !== null ? (
           <b>{formatPct(pct)}</b>
-        ) : status ? (
+        ) : status && status.issued !== null ? (
           `${formatNumber(status.issued)}명`
         ) : (
           <span className="text-ink-2">—</span>
