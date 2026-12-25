@@ -1,6 +1,16 @@
+import { useState } from 'react';
+
 import { Link } from '@tanstack/react-router';
 
-import { Card, CenterState, Pill, VoterShell, buttonClass } from '@/common/components';
+import {
+  Button,
+  Card,
+  CenterState,
+  ConfirmDialog,
+  Pill,
+  VoterShell,
+  buttonClass,
+} from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatDeadline, formatNumber } from '@/common/utils';
 import {
@@ -16,6 +26,7 @@ import { OrgName, QuorumMeter } from '../components';
 export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
   const { data, isPending, isError, error } = useElections();
   const turnouts = useTurnouts(data);
+  const [asking, setAsking] = useState(false);
 
   const list = data ?? [];
   const open = list.filter((e) => phaseOf(e.status) === 'open');
@@ -195,14 +206,18 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
             을 할 수 있어요.
           </p>
         )}
-        <button
-          type="button"
-          onClick={onLogout}
-          className="text-ink-2 h-11 border-0 bg-transparent text-[13px] font-semibold"
-        >
+        <Button variant="secondary" size="sm" className="mt-2" onClick={() => setAsking(true)}>
           로그아웃
-        </button>
+        </Button>
       </div>
+      <ConfirmDialog
+        open={asking}
+        title="로그아웃할까요?"
+        description="이 기기에 남겨 둔 검증 코드는 그대로 있어요."
+        confirmLabel="로그아웃"
+        onCancel={() => setAsking(false)}
+        onConfirm={onLogout}
+      />
     </VoterShell>
   );
 }

@@ -1,6 +1,7 @@
 export * from './bottom-cta';
 export * from './button';
 export * from './card';
+export * from './confirm-dialog';
 export * from './icons';
 export * from './info-row';
 export * from './list-row';
