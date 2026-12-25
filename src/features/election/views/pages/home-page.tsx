@@ -1,0 +1,177 @@
+import { Link } from '@tanstack/react-router';
+
+import { Card, CenterState, Pill, VoterShell, buttonClass } from '@/common/components';
+import { errorMessage } from '@/common/lib';
+import { formatDateTime, formatDeadline, formatNumber } from '@/common/utils';
+import {
+  type ElectionSummary,
+  localReceiptOf,
+  phaseOf,
+  useElections,
+  useTurnouts,
+} from '@/features/election/viewmodels';
+
+import { QuorumMeter } from '../components';
+
+export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
+  const { data, isPending, isError, error } = useElections();
+  const turnouts = useTurnouts(data);
+
+  const list = data ?? [];
+  const open = list.filter((e) => phaseOf(e.status) === 'open');
+  const todo = open.filter((e) => e.eligible && !localReceiptOf(e.id));
+  const done = open.filter((e) => !todo.includes(e));
+  const rest = list.filter((e) => phaseOf(e.status) !== 'open');
+  const ineligible = list.find((e) => !e.eligible && phaseOf(e.status) !== 'published');
+
+  return (
+    <VoterShell tone="grouped" as="main">
+      <div className="flex items-center justify-between">
+        <span className="text-ink-2 text-[15px] font-semibold">{userName}님</span>
+        <div className="flex items-center gap-4">
+          {canManage && (
+            <Link
+              to="/admin"
+              className="text-accent flex h-11 items-center text-[15px] font-semibold no-underline"
+            >
+              관리
+            </Link>
+          )}
+          <Link
+            to="/verify"
+            className="text-accent flex h-11 items-center text-[15px] font-semibold no-underline"
+          >
+            내 표 확인
+          </Link>
+        </div>
+      </div>
+      <h1 className="m-0 mt-2 text-[26px] leading-[35px] font-bold tracking-[-0.5px]">
+        지금 참여할 수 있는
+        <br />
+        {todo.length > 0 ? `투표가 ${todo.length}개 있어요` : '투표가 없어요'}
+      </h1>
+
+      {isPending && <CenterState loading />}
+      {isError && <CenterState title="불러오지 못했어요" description={errorMessage(error)} />}
+
+      {open.length > 0 && (
+        <div className="mt-6 flex flex-col gap-4">
+          {todo.map((e) => {
+            const turnout = turnouts.get(e.id);
+            return (
+              <Card key={e.id} className="flex flex-col gap-[18px]">
+                <div className="flex items-center justify-between gap-3">
+                  <Pill tone="accent">진행 중</Pill>
+                  <span className="text-ink-2 text-[13px] leading-[18px]">
+                    {formatDeadline(e.closesAt)} 마감
+                  </span>
+                </div>
+                <div className="flex flex-col gap-[7px]">
+                  <span className="text-[19px] leading-[26px] font-bold tracking-[-0.3px]">
+                    {e.title}
+                  </span>
+                  <span className="text-ink-2 text-sm leading-5">
+                    {turnout?.electorate !== undefined
+                      ? `선거인 ${formatNumber(turnout.electorate)}명 · 비밀투표`
+                      : '비밀투표'}
+                  </span>
+                </div>
+                {turnout && <QuorumMeter turnout={turnout} />}
+                <Link
+                  to="/elections/$id"
+                  params={{ id: e.id }}
+                  className={buttonClass({ size: 'md', block: true })}
+                >
+                  {e.tokenIssuedAt ? '이어서 투표하기' : '투표하러 가기'}
+                </Link>
+              </Card>
+            );
+          })}
+          {done.map((e) => (
+            <Link
+              key={e.id}
+              to="/elections/$id"
+              params={{ id: e.id }}
+              className="text-ink no-underline"
+            >
+              <Card className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-[7px]">
+                  <span className="text-base leading-[22px] font-semibold">{e.title}</span>
+                  <span className="text-ink-2 text-[13px] leading-[18px]">
+                    {formatDateTime(e.closesAt)} 마감
+                  </span>
+                </div>
+                {e.eligible ? <Pill tone="positive">투표 완료</Pill> : <Pill>선거권 없음</Pill>}
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {rest.length > 0 && (
+        <>
+          <h2 className="text-ink-2 m-0 mt-7 mb-2.5 text-[15px] font-semibold">예정·종료</h2>
+          <Card className="flex flex-col px-5 py-1">
+            {rest.map((e) => (
+              <RestRow key={e.id} election={e} />
+            ))}
+          </Card>
+        </>
+      )}
+
+      <div className="mt-auto flex flex-col items-center gap-1 pt-8">
+        {ineligible && (
+          <p className="text-ink-2 m-0 text-center text-[13px] leading-[18px]">
+            명부에 내 이름이 없다면{' '}
+            <Link
+              to="/elections/$id/not-eligible"
+              params={{ id: ineligible.id }}
+              className="text-accent font-semibold no-underline"
+            >
+              이의신청
+            </Link>
+            을 할 수 있어요.
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={onLogout}
+          className="text-ink-2 h-11 border-0 bg-transparent text-[13px] font-semibold"
+        >
+          로그아웃
+        </button>
+      </div>
+    </VoterShell>
+  );
+}
+
+function RestRow({ election: e }: { election: ElectionSummary }) {
+  const phase = phaseOf(e.status);
+  return (
+    <Link
+      to={phase === 'published' ? '/elections/$id/result' : '/elections/$id'}
+      params={{ id: e.id }}
+      className="border-line text-ink flex items-center justify-between gap-3 border-b py-4 no-underline last:border-b-0"
+    >
+      <div className="flex min-w-0 flex-col gap-[5px]">
+        <span className="text-base leading-[22px] font-semibold">{e.title}</span>
+        <span className="text-ink-2 text-[13px] leading-[18px]">
+          {phase === 'upcoming'
+            ? `${formatDateTime(e.opensAt)} 시작`
+            : phase === 'published'
+              ? `${formatDateTime(e.closesAt)} 종료 · 결과 공표`
+              : `${formatDateTime(e.closesAt)} 종료 · 개표 전`}
+        </span>
+      </div>
+      {phase === 'published' ? (
+        <span className="text-accent shrink-0 text-sm font-semibold">결과 보기</span>
+      ) : (
+        <Pill>{phase === 'upcoming' ? '예정' : '마감'}</Pill>
+      )}
+    </Link>
+  );
+}
+
+export namespace HomePage {
+  export type Props = { userName: string; canManage: boolean; onLogout: () => void };
+}

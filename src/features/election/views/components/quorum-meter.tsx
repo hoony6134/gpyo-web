@@ -1,0 +1,37 @@
+import { ProgressBar } from '@/common/components';
+import { cn, formatPct } from '@/common/utils';
+import { type Turnout, votersToQuorum } from '@/features/election/viewmodels';
+
+/** 투표율 막대와 그 아래 한 줄: "투표율 41% · 개표 기준 33% 충족" */
+export function QuorumMeter({ turnout, size = 'sm', variant = 'compact' }: QuorumMeter.Props) {
+  const { pct, quorumPct, quorumMet } = turnout;
+  const left = votersToQuorum(turnout);
+  const status =
+    quorumPct === null ? null : quorumMet ? '충족' : left !== null ? `${left}명 남음` : '미달';
+  return (
+    <div className="flex flex-col gap-3">
+      <ProgressBar value={pct} threshold={quorumPct ?? undefined} size={size} label="투표율" />
+      <div className="flex justify-between gap-3 text-[13px] leading-[18px]">
+        {variant === 'compact' ? (
+          <span className="font-semibold">투표율 {formatPct(pct)}</span>
+        ) : (
+          <span className="text-ink-2">
+            {quorumPct === null ? '개표 기준 없음' : `개표 기준 ${formatPct(quorumPct)}`}
+            {quorumPct !== null && turnout.electorate !== undefined
+              ? ` (${Math.ceil((turnout.electorate * quorumPct) / 100)}명)`
+              : ''}
+          </span>
+        )}
+        {status && (
+          <span className={cn('font-semibold', quorumMet ? 'text-positive' : 'text-warning')}>
+            {variant === 'compact' ? `개표 기준 ${formatPct(quorumPct!)} ${status}` : status}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export namespace QuorumMeter {
+  export type Props = { turnout: Turnout; size?: 'sm' | 'md'; variant?: 'compact' | 'detail' };
+}
