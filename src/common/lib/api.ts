@@ -1,24 +1,60 @@
-import createFetchClient from 'openapi-fetch';
-import createQueryClient from 'openapi-react-query';
+import { env } from './env';
+import { type FetchLike, HttpError, readJson } from './http';
+import { sessionStore } from './session';
 
-// let refreshPromise: ReturnType<
-//   typeof api.POST<
-//     ApiPaths.AuthController_refresh,
-//     MaybeOptionalInit<paths[ApiPaths.AuthController_refresh], 'post'>
-//   >
-// > | null = null;
+export type ApiClient = {
+  get<T>(path: string, opts?: { auth?: 'required' | 'optional' | 'none' }): Promise<T>;
+  post<T>(path: string, body?: unknown): Promise<T>;
+  put<T>(path: string, body?: unknown): Promise<T>;
+  patch<T>(path: string, body?: unknown): Promise<T>;
+  postForm<T>(path: string, form: FormData): Promise<T>;
+};
 
-// const middleware: Middleware = {
-//   async onRequest({ request }) {
-//   },
-//   async onResponse({ request, response, options }) {
-//   },
-// };
+/**
+ * gpyo-api 클라이언트. 인증은 `Authorization: Bearer <세션 JWT>` 뿐이고 쿠키는 보내지 않는다.
+ * 투표함(gpyo-box)에는 이 클라이언트를 쓰지 않는다.
+ */
+export function createApiClient(opts: {
+  baseUrl: string;
+  getToken: () => string | null;
+  onUnauthorized?: () => void;
+  fetch?: FetchLike;
+}): ApiClient {
+  const send = async <T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    auth: 'required' | 'optional' | 'none' = 'required',
+  ): Promise<T> => {
+    const doFetch = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const token = auth === 'none' ? null : opts.getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    else if (auth === 'required') throw new HttpError(401, 'UNAUTHENTICATED', '로그인이 필요해요.');
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
+    const res = await doFetch(`${opts.baseUrl}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+      credentials: 'omit',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+    });
+    if (res.status === 401 && token) opts.onUnauthorized?.();
+    return readJson<T>(res);
+  };
+  return {
+    get: (path, o) => send('GET', path, undefined, o?.auth),
+    post: (path, body) => send('POST', path, body ?? {}),
+    put: (path, body) => send('PUT', path, body ?? {}),
+    patch: (path, body) => send('PATCH', path, body ?? {}),
+    postForm: (path, form) => send('POST', path, form),
+  };
+}
 
-export const api = createFetchClient({
-  baseUrl: import.meta.env.DEV ? '/api' : import.meta.env.VITE_API_BASE_URL,
-  credentials: 'include',
+export const api = createApiClient({
+  baseUrl: env.apiBaseUrl,
+  getToken: () => sessionStore.get()?.token ?? null,
+  onUnauthorized: () => sessionStore.set(null),
 });
-// api.use(middleware);
-
-export const $api = createQueryClient(api);
