@@ -1,4 +1,5 @@
 export * from './board-check-panel';
+export * from './key-fingerprint';
 export * from './material-links';
 export * from './milestone-list';
 export * from './option-card';

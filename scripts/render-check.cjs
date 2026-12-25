@@ -163,7 +163,7 @@ async function fakeBackends() {
     const receipt = C.receiptOf(body.ballot);
     const prev = e.board.entries.length
       ? e.board.entries[e.board.entries.length - 1].chainHash
-      : C.genesis(e.id);
+      : C.genesisOf(e.election);
     const chainHash = C.chainNext(prev, body.token, 0, receipt);
     e.board.entries.push({
       token: body.token,
@@ -698,6 +698,257 @@ async function fakeBackends() {
       ),
     ],
   };
+  // ── 문턱 방식(실험 기능): 개표 위원 3명 중 2명 ──
+  // 로그인한 사람이 아닌 위원은 이 가짜 서버가 대신 움직인다(act). 그 위원들의 비밀도 여기서 쥐고 있다.
+  // 기록은 gpyo-api 처럼 dkgAccept 로만 받는다.
+  const nodeCrypto = require('node:crypto');
+  const secretKeyId = (secret) =>
+    nodeCrypto
+      .createHash('sha256')
+      .update(Buffer.concat([Buffer.from('gpyo-trustee-secret/v1|'), Buffer.from(secret, 'hex')]))
+      .digest('hex');
+  const thresholdOf = (e) => (e.threshold && e.ballotType !== 'OPEN' ? e.threshold : null);
+  let ceremonies = 0;
+  const startCeremony = (e) => {
+    const th = e.threshold;
+    th.keygen = C.dkgNew(th.t, 3, `c-${String(++ceremonies).padStart(4, '0')}`);
+    th.startedAt = NOW.toISOString();
+    th.keyId = null;
+    e.keys = new Set();
+  };
+  const stageOf = (e) => C.dkgStatus(e.id, e.threshold.keygen);
+  /** 받는 위원 한 명에게만 틀린 조각을 넣은 분배 기록. 서명과 인증값은 모두 맞아서 받는 위원만 알아챈다 (PROTOCOL.md 9절의 유도식) */
+  function dealWithBadShare(id, kg, i, to, secret, honest) {
+    const S = C.scheme(C.ristretto);
+    const G = C.ristretto;
+    const te = new TextEncoder();
+    const hexS = (x) => x.toString(16).padStart(64, '0');
+    const sha = (t) => nodeCrypto.createHash('sha256').update(t, 'utf8').digest('hex');
+    const u32 = (n) => new Uint8Array([n >>> 24, n >>> 16, n >>> 8, n]);
+    const derive = (label, ctx) => {
+      const h = nodeCrypto.createHash('sha512');
+      for (const part of [
+        te.encode('gpyo/v1/ristretto255'),
+        te.encode(label),
+        te.encode(ctx),
+        unhex(secret),
+      ])
+        h.update(u32(part.length)).update(part);
+      return BigInt('0x' + h.digest('hex')) % G.q;
+    };
+    const kctx = `gpyo/dkg|${id}|${kg.t}|${kg.n}|${kg.ceremony}`;
+    const r1 = sha(`${kctx}|keys|${kg.keys.map((k) => `${k.e}:${k.sig.c}:${k.sig.z}`).join('|')}`);
+    const bodyOf = (d) =>
+      sha(
+        `${d.commitments.join(',')}|${d.pok.c}|${d.pok.z}|${d.shares.map((x) => x ?? '').join(',')}`,
+      );
+    const commKey = derive('secret/dkg-key', kctx);
+    const coefficients = Array.from({ length: kg.t }, (_, k) =>
+      derive('secret/dkg-coef', `${kctx}|${r1}|${k}`),
+    );
+    const good = S.polyEval(coefficients, BigInt(to + 1));
+    const shared = G.exp(G.dec(unhex(kg.keys[to].e)), commKey);
+    const okm = new Uint8Array(
+      nodeCrypto.hkdfSync(
+        'sha256',
+        G.enc(shared),
+        new Uint8Array(0),
+        te.encode(`${kctx}|${r1}|share|${i}|${to}`),
+        64,
+      ),
+    );
+    const ct = unhex(hexS((good + 1n) % G.q)).map((b, x) => b ^ okm[x]);
+    const sealed =
+      hex(ct) + nodeCrypto.createHmac('sha256', okm.subarray(32)).update(ct).digest('hex');
+    const deal = { ...honest, shares: honest.shares.map((x, j) => (j === to ? sealed : x)) };
+    const ctx = `${kctx}|${r1}|deal|${i}|${bodyOf(deal)}`;
+    const proof = S.proveKnow(
+      'dkg-deal',
+      te.encode(ctx),
+      commKey,
+      derive('secret/nonce/dkg-deal', ctx),
+    );
+    return { ...deal, sig: { c: hexS(proof.c), z: hexS(proof.z) } };
+  }
+  /** 다른 위원들이 각자 화면을 연 것처럼 차례의 기록을 올린다. who 를 주면 그 위원들만 움직인다 */
+  function act(e, who) {
+    const th = e.threshold;
+    for (let again = true; again;) {
+      again = false;
+      for (const i of who ?? [0, 1, 2].filter((x) => x !== e.trusteeIndex)) {
+        // 틀린 조각을 보낸 위원은 그 뒤로 움직이지 않는다(제 기록이 제 비밀과 맞지 않아 더 갈 수 없다)
+        if (th.badDeal?.from === i && th.keygen.deals[i]) continue;
+        const step = C.dkgStep(e.id, th.keygen, i, th.secrets[i]);
+        if (!['key', 'deal', 'confirm'].includes(step.action)) continue;
+        const record =
+          step.action === 'deal' && th.badDeal?.from === i
+            ? dealWithBadShare(e.id, th.keygen, i, th.badDeal.to, th.secrets[i], step.record)
+            : step.record;
+        th.keygen = C.dkgAccept(e.id, th.keygen, { kind: step.action, trustee: i, record });
+        again = true;
+      }
+    }
+    if (stageOf(e).stage === 'complete') e.keys = new Set([0, 1, 2]);
+  }
+  const thresholdKey = (e) =>
+    stageOf(e).stage === 'complete'
+      ? C.electionPublicKey({ ...e.election, trustees: undefined, keygen: e.threshold.keygen })
+      : null;
+  const closingOf = (e) => {
+    if (!['CLOSED', 'TALLIED', 'PUBLISHED'].includes(e.status)) return null;
+    // 점검에서 서버가 게시판과 다른 끝 값을 알려 주는 경우를 만들 때 쓴다
+    if (e.closingOverride) return { ...e.closingOverride, recordedAt: e.closesAt };
+    const { entries, head } = C.boardHead(e.board);
+    return { entries, head, recordedAt: e.closesAt };
+  };
+  /** 선거 안내와 관리 화면에 덧붙는 값 */
+  const keyModeOf = (e) =>
+    e.ballotType === 'OPEN'
+      ? null
+      : thresholdOf(e)
+        ? { mode: 'THRESHOLD', threshold: e.threshold.t, trustees: 3 }
+        : { mode: 'ALL', threshold: null, trustees: 3 };
+  const keygenSummary = (e) => {
+    const kg = e.threshold.keygen;
+    const st = stageOf(e);
+    return {
+      ceremony: kg.ceremony,
+      stage: st.stage,
+      waiting: st.waiting,
+      verdicts: st.verdicts,
+      submitted: {
+        keys: kg.keys.map((x) => x !== null),
+        deals: kg.deals.map((x) => x !== null),
+        confirms: kg.confirms.map((x) => x !== null),
+      },
+      startedAt: e.threshold.startedAt,
+    };
+  };
+  const keygenView = (e) => {
+    const st = stageOf(e);
+    return {
+      id: e.id,
+      status: e.status,
+      mode: 'THRESHOLD',
+      threshold: e.threshold.t,
+      me: e.trusteeIndex,
+      trustees: trusteeNames.map((name, index) => ({ index, name })),
+      keygen: e.threshold.keygen,
+      stage: st.stage,
+      waiting: st.waiting,
+      verdicts: st.verdicts,
+      publicKey: thresholdKey(e),
+      startedAt: e.threshold.startedAt,
+    };
+  };
+  function keygenApi(method, path, body) {
+    const r = path.match(/^\/elections\/([^/]+)\/keygen(\/restart)?$/);
+    if (!r) return null;
+    const e = elections.get(r[1]);
+    if (!e || !thresholdOf(e)) return notFound;
+    if (r[2] && method === 'POST') {
+      startCeremony(e);
+      return [200, keygenView(e)];
+    }
+    if (!r[2] && method === 'GET') return [200, keygenView(e)];
+    if (!r[2] && method === 'POST') {
+      const th = e.threshold;
+      if (e.status !== 'DRAFT')
+        return [409, { code: 'ELECTION_NOT_DRAFT', message: '확정한 선거입니다.' }];
+      if (body.ceremony !== th.keygen.ceremony)
+        return [409, { code: 'KEYGEN_RESTARTED', message: '키 절차가 다시 시작되었습니다.' }];
+      try {
+        th.keygen = C.dkgAccept(
+          e.id,
+          th.keygen,
+          body.kind === 'complaint'
+            ? { kind: 'complaint', record: body.record }
+            : { kind: body.kind, trustee: e.trusteeIndex, record: body.record },
+        );
+      } catch (err) {
+        return [400, { code: 'KEYGEN_REJECTED', message: String(err.message ?? err) }];
+      }
+      th.posts.push(JSON.stringify(body));
+      if (body.kind === 'key') {
+        th.keyId = body.keyId;
+        vault.rows = vault.rows.filter((x) => x.electionId !== e.id || x.h === body.keyId);
+      }
+      e.keys = new Set(
+        [0, 1, 2].filter((i) => th.keygen.confirms[i] !== null || stageOf(e).stage === 'complete'),
+      );
+      return [200, keygenView(e)];
+    }
+    return notFound;
+  }
+  /** 문턱 방식의 선거를 만든다. 초안이 아니면 키 절차를 끝내고 선거 정의에 넣는다 */
+  async function makeThreshold(id, title, status, opensAt, closesAt, options, extra = {}) {
+    const e = await make(id, title, status, opensAt, closesAt, options, {
+      keys: new Set(),
+      ...extra,
+      threshold: {
+        t: 2,
+        secrets: [0, 1, 2].map(() => C.dkgNewSecret()),
+        keygen: null,
+        keyId: null,
+        posts: [],
+        badDeal: extra.badDeal ?? null,
+      },
+    });
+    startCeremony(e);
+    if (status !== 'DRAFT') {
+      act(e, [0, 1, 2]);
+      const { trustees: _dropped, ...rest } = e.election;
+      e.election = { ...rest, keygen: e.threshold.keygen };
+      e.board.election = e.election;
+      e.threshold.keyId = secretKeyId(e.threshold.secrets[e.trusteeIndex]);
+    }
+    return e;
+  }
+  // 초안: 키 절차를 막 시작했다. 1번 위원만 키를 냈다
+  const thDraft = await makeThreshold(
+    'e-th1',
+    '제9대 문화행사위원장 선거',
+    'DRAFT',
+    iso(20),
+    iso(32),
+    ['문하루', '기권'],
+    { trusteeIndex: 1, electorate: 420 },
+  );
+  act(thDraft, [0]);
+  // 초안: 1번 위원이 나(2번 위원)에게 틀린 조각을 보낸다
+  const thBad = await makeThreshold(
+    'e-th2',
+    '제9대 체육행사위원장 선거',
+    'DRAFT',
+    iso(44),
+    iso(56),
+    ['강바람', '기권'],
+    { trusteeIndex: 1, electorate: 420, badDeal: { from: 0, to: 1 } },
+  );
+  // 마감: 위원 3명 중 2명이 내면 개표한다. 1번 위원이 이미 냈다
+  const thClosed = await makeThreshold(
+    'e-th3',
+    '제8대 문화행사위원장 선거',
+    'CLOSED',
+    iso(-30),
+    iso(-18),
+    ['문하루', '오새벽', '기권'],
+    { trusteeIndex: 2, electorate: 12, votedBase: 7, tallyReleasedAt: iso(-17) },
+  );
+  for (const choice of [0, 0, 1, 0, 2, 1, 0]) castAs(thClosed, choice);
+  thClosed.threshold.partials = new Map([
+    [
+      0,
+      C.trusteeDecrypt(
+        thClosed.board,
+        0,
+        thClosed.threshold.secrets[0],
+        C.boardHead(thClosed.board),
+      ),
+    ],
+  ]);
+  thClosed.decrypted = new Set([0]);
+
   // ── 개표 위원의 키 보관소 (gpyo-api 와 같은 규칙) ──
   // 서버는 암호문과 잠금 수단의 공개 정보만 받는다. 여기서도 열어 보지 못한다.
   const vault = { passkey: null, phrase: null, rows: [], puts: [], bodies: [] };
@@ -706,9 +957,11 @@ async function fakeBackends() {
     phraseGen: vault.phrase ? vault.phrase.gen : 0,
   });
   const registeredKey = (e) =>
-    e.trusteeIndex !== null && e.keys.has(e.trusteeIndex)
-      ? e.election.trustees[e.trusteeIndex].h
-      : null;
+    thresholdOf(e)
+      ? e.threshold.keyId
+      : e.trusteeIndex !== null && e.keys.has(e.trusteeIndex)
+        ? e.election.trustees[e.trusteeIndex].h
+        : null;
   const vaultView = () => ({
     format: 'gpyo-key-vault/v1',
     passkey: vault.passkey,
@@ -1910,6 +2163,7 @@ async function fakeBackends() {
     if ((r = lifecycle(method, path, body, query))) return r;
     if ((r = requestsApi(method, path, body))) return r;
     if ((r = vaultApi(method, path, body, query))) return r;
+    if ((r = keygenApi(method, path, body))) return r;
     if ((r = m(/^\/elections\/([^/]+)\/trustees\/me\/key$/)) && method === 'POST') {
       const e = elections.get(r[1]);
       if (!e || e.trusteeIndex === null) return notFound;
@@ -1959,13 +2213,20 @@ async function fakeBackends() {
             extensions: e.extensions,
             endedAt: e.endedAt,
             endedReason: e.endedReason,
+            keyMode: keyModeOf(e),
+            publicKey: thresholdOf(e) ? thresholdKey(e) : null,
+            closing: e.ballotType === 'OPEN' ? null : closingOf(e),
             me: {
               eligible: e.eligible,
               tokenIssuedAt: summary(e).tokenIssuedAt,
               trustee:
                 e.trusteeIndex === null
                   ? null
-                  : { index: e.trusteeIndex, keySubmitted: e.keys.has(e.trusteeIndex) },
+                  : {
+                      index: e.trusteeIndex,
+                      keySubmitted: e.keys.has(e.trusteeIndex),
+                      ...(thresholdOf(e)?.keyId ? { escrowKeyId: e.threshold.keyId } : {}),
+                    },
               permissions: [...permsOf()].sort(),
             },
           },
@@ -2029,6 +2290,15 @@ async function fakeBackends() {
             excluded: draft ? null : (e.roster?.filter((x) => x.excluded).length ?? 0),
             quorumPct: quorumOf(e),
             quorumMet: draft ? null : quorumMetOf(e),
+            keyMode: keyModeOf(e),
+            ...(thresholdOf(e)
+              ? {
+                  publicKey: thresholdKey(e),
+                  keygen: keygenSummary(e),
+                  decryptionsRequired: e.threshold.t,
+                  closing: closingOf(e),
+                }
+              : {}),
             trustees: (open
               ? []
               : (e.trusteeUsers?.map((u) => people[u].name) ?? trusteeNames)
@@ -2056,7 +2326,8 @@ async function fakeBackends() {
     const held = e.rules.quorum.enabled && !e.tallyReleasedAt && e.status !== 'PUBLISHED';
     const decryptions = () => ({
       submitted: [...e.decrypted].sort((a, b) => a - b),
-      required: e.election.trustees.length,
+      required: thresholdOf(e) ? e.threshold.t : e.election.trustees.length,
+      ...(thresholdOf(e) ? { trustees: 3 } : {}),
       ...(held ? { held: true } : {}),
     });
     if (!r[2] && method === 'GET') {
@@ -2070,7 +2341,7 @@ async function fakeBackends() {
           closesAt: e.closesAt,
           head: {
             count: e.board.entries.length,
-            chainHash: last ? last.chainHash : C.genesis(e.id),
+            chainHash: last ? last.chainHash : C.genesisOf(e.election),
           },
           decryptions: decryptions(),
         },
@@ -2104,6 +2375,21 @@ async function fakeBackends() {
         ];
       if (e.decrypted.has(body.trustee))
         return [409, { code: 'ALREADY_SUBMITTED', message: '이미 제출했습니다.' }];
+      if (thresholdOf(e)) {
+        // 문턱 방식: 필요한 수가 모이면 더 받지 않는다. 낸 몫은 이미 낸 위원의 몫과 함께 조립해 본다
+        const th = e.threshold;
+        if (th.partials.size >= th.t)
+          return [409, { code: 'ALREADY_TALLIED', message: '이미 집계했습니다.' }];
+        try {
+          const helper = [...th.partials.keys()][0];
+          C.assembleTally(e.board, [th.partials.get(helper), body.shares], [helper, body.trustee]);
+        } catch (err) {
+          return [400, { code: 'BAD_PROOF', message: String(err.message ?? err) }];
+        }
+        th.partials.set(body.trustee, body.shares);
+        e.decrypted.add(body.trustee);
+        return [201, { status: e.status, ...decryptions() }];
+      }
       // 낸 몫이 진짜인지 본다: 나머지 위원의 몫을 채워 합계를 조립해 보면 증명이 틀린 몫은 걸린다
       try {
         C.assembleTally(
@@ -2207,6 +2493,19 @@ async function fakeBackends() {
       h: e.trustees[i].pub.h,
     }),
     closed,
+    thDraft,
+    thBad,
+    thClosed,
+    act,
+    /** 문턱 방식의 위원이 (권하지 않지만) 내려받아 둔 비밀 파일 */
+    thresholdSecretFile: (e, i) => ({
+      format: 'gpyo-trustee-secret/v1',
+      electionId: e.id,
+      index: i,
+      secret: e.threshold.secrets[i],
+      keyId: secretKeyId(e.threshold.secrets[i]),
+    }),
+    electionPublicKey: (e) => thresholdKey(e),
     g,
     roster,
     house,
@@ -2220,6 +2519,13 @@ async function fakeBackends() {
       elections.get('e-i16').keys = new Set([0]);
       elections.delete('e-j16');
       closed.decrypted = new Set([0]);
+      for (const e of [thDraft, thBad]) {
+        startCeremony(e);
+        e.threshold.posts = [];
+      }
+      act(thDraft, [0]);
+      thClosed.threshold.partials = new Map([[0, thClosed.threshold.partials.get(0)]]);
+      thClosed.decrypted = new Set([0]);
     },
   };
 }
@@ -2952,6 +3258,209 @@ async function fakeBackends() {
     await trusteeFlow(390, 844, hasPrf);
     await trusteeFlow(1280, 1040, hasPrf);
   }
+  // ── 문턱 방식(실험 기능): 선거 양식의 방식 고르기, 키 절차, 불만과 다시 시작, 필요한 수만 모여 개표하기 ──
+  async function thresholdFlow(width, height) {
+    const tag = `threshold-${width}`;
+    const bad = (msg) => problems.push(`[${tag}] ${msg}`);
+    backends.resetTrustee();
+    const { thDraft, thBad, thClosed, vault: v } = backends;
+    const { context, page } = await open({ width, height });
+    await virtualAuthenticator(context, page, true);
+    const fingerprint = async () =>
+      (await page.getByRole('group', { name: '선거 공개키' }).first().innerText()).replace(
+        /\s+/g,
+        '',
+      );
+
+    // 1. 선거 양식: 방식을 고르면 실험 기능이라는 설명과 필요한 위원 수가 나온다
+    await go(page, '/admin/elections/new');
+    const picker = page.getByRole('radiogroup', { name: '개표에 필요한 위원' });
+    await picker.waitFor();
+    if (!(await picker.getByRole('radio', { name: '전원 참여' }).isChecked()))
+      bad('기본 방식이 전원 참여가 아니에요');
+    if (await page.getByLabel('개표에 필요한 위원 수').count())
+      bad('전원 참여인데 필요한 위원 수를 물어요');
+    await picker.getByRole('radio', { name: '일부만 (실험 기능)' }).click();
+    await page.getByText('실험 기능이에요. 개표 위원 가운데 여기서 정한 수만 모이면').waitFor();
+    await page.getByText('아직 외부 검토를 받지 않았어요').waitFor();
+    await page.getByLabel('개표에 필요한 위원 수').fill('3');
+    await picker.scrollIntoViewIfNeeded();
+    await shot(page, `${tag}-01-form-picker`);
+    // 초안을 고칠 때: 저장된 방식이 그대로 보이고, 위원 수와 같게 잡으면 이점이 없다고 알린다
+    await go(page, '/admin/elections/e-th1/edit');
+    await picker.waitFor();
+    if (!(await picker.getByRole('radio', { name: '일부만 (실험 기능)' }).isChecked()))
+      bad('문턱 방식의 초안인데 양식에 전원 참여로 보여요');
+    await page.getByLabel('개표에 필요한 위원 수').fill('3');
+    await page.getByText('문턱 방식을 쓰는 이점이 없어요').waitFor();
+    await page.getByText('필요한 위원 수를 바꾸면 진행하던 키 절차는 버리고').waitFor();
+    await picker.scrollIntoViewIfNeeded();
+    await shot(page, `${tag}-02-form-edit-warnings`);
+
+    // 2. 키 절차: 보관을 준비하고, 비밀을 만들어 맡긴 뒤 첫 기록(키 내기)을 올린다
+    await go(page, '/elections/e-th1/trustee');
+    await page.getByText('2번 위원').waitFor();
+    await page.getByText('개표 위원 3명 중 2명이 모이면 개표해요').waitFor();
+    await page.getByText('1. 키 절차').waitFor();
+    await page.getByText('먼저 위에서 키 보관을 준비해 주세요.').waitFor();
+    await shot(page, `${tag}-03-ceremony-intro`);
+    await page.getByRole('button', { name: '키 보관 준비하기' }).click();
+    const list = page.getByRole('list', { name: '복구 문구 낱말' });
+    await list.waitFor();
+    const words = await list.locator('li span:last-child').allTextContents();
+    await page.getByRole('button', { name: '보관했어요', exact: true }).click();
+    await page.getByRole('button', { name: '네, 보관했어요' }).click();
+    const labels = await page.locator('label span', { hasText: /번째 낱말$/ }).allTextContents();
+    for (const [i, input] of (await page.getByLabel(/번째 낱말$/).all()).entries())
+      await input.fill(words[Number(labels[i].match(/\d+/)[0]) - 1]);
+    await page.getByRole('button', { name: '확인하고 패스키 만들기' }).click();
+    await page.getByText('패스키와 복구 문구를 등록했어요.').waitFor();
+    await page.getByRole('button', { name: '비밀 만들고 시작', exact: true }).click();
+    await page.getByText('3번 김지스트 위원이 키 내기 단계를 마치기를 기다리고 있어요').waitFor();
+    await shot(page, `${tag}-04-ceremony-key-posted`);
+    const th = thDraft.threshold;
+    if (!th.keygen.keys[1]) bad('내 통신 키가 기록에 들어가지 않았어요');
+    const row = v.rows.find((x) => x.electionId === 'e-th1');
+    if (!row || row.h !== th.keyId) bad('보관분이 키 절차에 알린 비밀의 것이 아니에요');
+    if (!row?.passkeyVerifiedAt) bad('맡긴 뒤 되받아 풀어 본 기록이 없어요');
+    // 권하지 않는 덤: 비밀 파일. 형식 이름이 전원 방식의 비밀키 파일과 다르다
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: '비밀을 파일로도 내려받기' }).click(),
+    ]);
+    if (download.suggestedFilename() !== 'gpyo-trustee-secret-e-th1-1.json')
+      bad(`비밀 파일 이름: ${download.suggestedFilename()}`);
+    const file = JSON.parse(require('node:fs').readFileSync(await download.path(), 'utf8'));
+    if (file.format !== 'gpyo-trustee-secret/v1' || file.keyId !== th.keyId)
+      bad('비밀 파일의 형식이나 식별값이 달라요');
+    const leaked = () => [...v.bodies, ...th.posts].join('\n').includes(file.secret);
+    if (leaked()) bad('비밀이 서버로 갔어요');
+
+    // 다른 위원들이 키를 내고 조각을 나누면, 열어 둔 화면이 내 차례(조각 나누기, 확인)를 이어서 올린다
+    backends.act(thDraft);
+    await page.getByText('위원이 확인 단계를 마치기를 기다리고 있어요').waitFor({ timeout: 30000 });
+    await shot(page, `${tag}-05-ceremony-confirm-waiting`);
+    if (!th.keygen.deals[1] || !th.keygen.confirms[1])
+      bad('열어 둔 화면이 내 차례의 기록을 이어서 올리지 않았어요');
+    // 관리자가 보는 진행 상태
+    await go(page, '/admin/elections/e-th1');
+    await page.getByText('키 절차는 확인 단계예요.').waitFor();
+    await page.getByText('위원 전원이 키 절차를 마쳐야 확정할 수 있어요.').waitFor();
+    await shot(page, `${tag}-06-admin-ceremony-running`);
+
+    // 화면을 새로 열면 비밀은 메모리에 없다. 절차가 끝나면 공개키를 보여 주고, 비밀을 열어 내 몫까지 확인한다
+    await go(page, '/elections/e-th1/trustee');
+    await page.getByRole('button', { name: '패스키로 비밀 열고 이어서 하기' }).waitFor();
+    await shot(page, `${tag}-07-ceremony-locked`);
+    backends.act(thDraft);
+    await page.getByText('키 절차가 끝났어요.').waitFor({ timeout: 30000 });
+    await page.getByText('이 값을 다른 개표 위원들과 직접 견줘 주세요.').waitFor();
+    const key = backends.electionPublicKey(thDraft);
+    if ((await fingerprint()) !== key) bad('위원 화면의 선거 공개키가 기록의 것과 달라요');
+    await page.getByRole('button', { name: '패스키로 내 몫 확인' }).click();
+    await page.getByText('내 키와 확인이 기록에 들어 있고, 내 몫도 맞아요.').waitFor();
+    await shot(page, `${tag}-08-ceremony-done`);
+    if (leaked()) bad('비밀이 서버로 갔어요');
+    await go(page, '/admin/elections/e-th1');
+    await page.getByText('모두 같다는 답을 들은 뒤에 확정해 주세요.').waitFor();
+    if ((await fingerprint()) !== key) bad('관리 화면의 선거 공개키가 위원 화면의 것과 달라요');
+    if (
+      !(await page
+        .getByRole('button', { name: '설정과 명부 확정' })
+        .isEnabled()
+        .catch(() => true))
+    )
+      bad('키 절차가 끝났는데 확정할 수 없어요');
+    await shot(page, `${tag}-09-admin-ceremony-complete`);
+
+    // 3. 틀린 조각: 다른 위원이 나에게만 틀린 조각을 보냈다. 확인 대신 알리게 하고, 알리면 절차가 무효가 된다
+    await go(page, '/elections/e-th2/trustee');
+    await page.getByRole('button', { name: '패스키로 비밀 만들고 시작' }).click();
+    await page.getByText('위원이 키 내기 단계를 마치기를 기다리고 있어요').waitFor();
+    backends.act(thBad);
+    const complain = page.getByRole('button', { name: '틀린 조각을 받았다고 알리기' });
+    await complain.waitFor({ timeout: 30000 });
+    await page.getByText('1번 이선관 위원이 보낸 조각이 공개된 값과 맞지 않아요.').waitFor();
+    await shot(page, `${tag}-10-complaint-prompt`);
+    if (thBad.threshold.keygen.confirms[1]) bad('틀린 조각을 받았는데 확인을 올렸어요');
+    const voided = thBad.threshold.keygen.ceremony;
+    await complain.click();
+    await page.getByText('이 키 절차는 무효가 됐어요.').waitFor();
+    await shot(page, `${tag}-11-ceremony-aborted`);
+    await go(page, '/admin/elections/e-th2');
+    await page.getByText('키 절차가 무효가 됐어요.').first().waitFor();
+    await page
+      .getByText(
+        '2번 박공정 위원이 1번 이선관 위원에게서 틀린 조각을 받았다고 알렸어요. 공개된 값으로 확인해 보니 조각이 정말 틀렸어요.',
+      )
+      .waitFor();
+    await shot(page, `${tag}-12-admin-complaint`);
+    await page.getByRole('button', { name: '키 절차 다시 시작' }).click();
+    await page.getByRole('dialog', { name: '키 절차를 다시 시작할까요?' }).waitFor();
+    await shot(page, `${tag}-13-admin-restart-dialog`, { full: false });
+    await page.getByRole('button', { name: '다시 시작', exact: true }).click();
+    await page.getByText('키 절차는 키 내기 단계예요.').waitFor();
+    if (thBad.threshold.keygen.ceremony === voided) bad('다시 시작했는데 절차의 이름이 그대로예요');
+    await shot(page, `${tag}-14-admin-restarted`);
+    // 다시 시작한 절차에서는 맡겨 둔 비밀을 그대로 쓴다
+    await go(page, '/elections/e-th2/trustee');
+    await page.getByRole('button', { name: '패스키로 비밀 열고 이어서 하기' }).click();
+    await page.getByText('위원이 키 내기 단계를 마치기를 기다리고 있어요').waitFor();
+    if (v.rows.filter((x) => x.electionId === 'e-th2').length !== 1)
+      bad('다시 시작한 절차에서 비밀을 새로 만들었어요');
+
+    // 4. 마감된 선거: 위원 3명 중 2명이 내면 개표한다. 한 명은 이미 냈다
+    await go(page, '/elections/e-th3');
+    await page.getByText('개표 위원 3명 중 2명이 모이면 개표해요').waitFor();
+    if ((await fingerprint()) !== backends.electionPublicKey(thClosed))
+      bad('선거 안내의 선거 공개키가 달라요');
+    await shot(page, `${tag}-15-detail`);
+    await go(page, '/admin/elections/e-th3/tally');
+    await page.getByText('위원 3명 중 2명이 필요해요. 지금 1명이 제출했어요.').waitFor();
+    await page.getByText('아무나 2명이 내면 개표할 수 있어요').waitFor();
+    await shot(page, `${tag}-16-admin-tally-1-of-2`);
+    // 파일로 보관하던 비밀을 보관소로 옮긴다
+    await go(page, '/elections/e-th3/trustee');
+    await page.getByText('3번 위원').waitFor();
+    await page.getByLabel('맡길 비밀 파일').setInputFiles({
+      name: 'secret.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backends.thresholdSecretFile(thClosed, 2))),
+    });
+    await page.getByRole('button', { name: '패스키로 맡기기' }).click();
+    await page.getByText('맡겨 둠').waitFor();
+    await page.reload();
+    await page.getByText('맡겨 둠').waitFor();
+    // 마감 공고: 기록 수와 끝 값을 보여 주고, 서버가 알려 준 값이라고 밝힌다
+    await page.getByText('게시판 기록 수').waitFor();
+    await page.getByText('7건', { exact: true }).waitFor();
+    await page.getByText('이 값은 서버가 알려 준 것이에요.').waitFor();
+    await page.getByText('개표에 필요한 2명 중 1명이 냈어요.').waitFor();
+    await shot(page, `${tag}-17-closing-notice`);
+    // 서버가 알려 준 끝 값이 내려받은 게시판과 다르면 복호화하지 않는다
+    thClosed.closingOverride = { entries: 6, head: thClosed.board.entries[5].chainHash };
+    await page.reload();
+    await page.getByText('6건', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '패스키로 열고 제출' }).click();
+    await page.getByRole('alert').first().waitFor({ timeout: 120000 });
+    await shot(page, `${tag}-18-board-mismatch`);
+    if (thClosed.decrypted.has(2)) bad('공고와 다른 게시판인데 부분 복호화를 냈어요');
+    thClosed.closingOverride = null;
+    await page.reload();
+    await page.getByText('7건', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '패스키로 열고 제출' }).click();
+    await page.getByText('합계에 대한 내 몫을 냈어요').waitFor({ timeout: 120000 });
+    if (!thClosed.decrypted.has(2)) bad('내 몫이 투표함에 들어가지 않았어요');
+    await shot(page, `${tag}-19-decrypted`);
+    await go(page, '/admin/elections/e-th3/tally');
+    await page.getByText('위원 3명 중 2명이 필요해요. 지금 2명이 제출했어요.').waitFor();
+    await page.getByText('내지 않아도 돼요').waitFor();
+    await shot(page, `${tag}-20-admin-tally-2-of-2`);
+    await context.close();
+    console.log(`${tag}: ok`);
+  }
+  await thresholdFlow(390, 844);
+  await thresholdFlow(1280, 1040);
   // 뒤의 관리자 화면 점검이 기대하는 상태로 둔다: I하우스는 내 공개키까지, T하우스는 내 몫까지 낸 상태
   backends.resetTrustee();
   backends.elections.get('e-i16').keys.add(1);

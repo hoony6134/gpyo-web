@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useSession } from '@/features/auth';
 import {
+  type KeyKind,
   type NewPasskey,
   PHRASE_WORDS,
   PasskeyError,
@@ -127,7 +128,7 @@ export function useKeyVault() {
       /** 새 키를 맡기고 되받아 풀어 본다 */
       async store(
         m: UnlockMethod | null,
-        key: { electionId: string; index: number; x: string; h: string },
+        key: { electionId: string; index: number; x: string; h: string; kind?: KeyKind },
       ) {
         const { d, v } = await current();
         const u = await ensure(d, v, m, true);
@@ -140,7 +141,7 @@ export function useKeyVault() {
       /** 맡겨 둔 키를 실제로 풀어 공개키와 맞춰 본다 */
       async open(
         m: UnlockMethod | null,
-        target: { electionId: string; index: number; h: string },
+        target: { electionId: string; index: number; h: string; kind?: KeyKind },
         o: { fresh?: boolean } = {},
       ) {
         const { d, v } = await current();

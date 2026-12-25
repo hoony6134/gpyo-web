@@ -26,6 +26,28 @@ export type ElectionStatus =
 /** SECRET: 비밀투표(투표함·암호화), OPEN: 기명투표(누가 무엇을 골랐는지 기록) */
 export type BallotType = 'SECRET' | 'OPEN';
 
+/**
+ * 개표 위원 키의 방식. ALL: 위원 전원이 모여야 개표한다. THRESHOLD: 위원 가운데 threshold 명이 모이면 개표한다(실험 기능).
+ * trustees 는 개표 위원 수다.
+ */
+export type KeyModeInfo = {
+  mode: 'ALL' | 'THRESHOLD';
+  threshold: number | null;
+  trustees: number;
+};
+
+/** 마감 공고: 투표가 끝난 게시판의 기록 수와 마지막 체인 해시. 서버가 투표함에서 읽어 적어 둔 값이다. */
+export type ClosingNotice = { entries: number; head: string; recordedAt: string };
+
+/** GET /elections/:id/closing. 로그인 없이 볼 수 있다. */
+export type ClosingInfo = {
+  id: string;
+  status: ElectionStatus;
+  keyMode: KeyModeInfo | null;
+  publicKey: string | null;
+  closing: ClosingNotice | null;
+};
+
 /** 투표 기간 연장 한 번 */
 export type Extension = {
   round: number;
@@ -109,11 +131,20 @@ export type ElectionInfo = {
   /** 취소·미개표 종결·무효 처리한 시각과 사유 */
   endedAt?: string | null;
   endedReason?: string | null;
+  /** 개표 위원 키의 방식. 기명투표면 null. 옛 서버는 주지 않는다 */
+  keyMode?: KeyModeInfo | null;
+  /** 선거 공개키 (16진). 전원 방식은 확정한 뒤, 문턱 방식은 키 절차가 끝난 뒤에 정해진다 */
+  publicKey?: string | null;
+  /** 마감 공고. 투표가 끝나기 전이면 null */
+  closing?: ClosingNotice | null;
   me: {
     eligible: boolean;
     tokenIssuedAt: string | null;
-    /** 내가 개표 위원이면 순번(0부터)과 공개키 제출 여부 */
-    trustee: { index: number; keySubmitted: boolean } | null;
+    /**
+     * 내가 개표 위원이면 순번(0부터)과 공개키 제출 여부(문턱 방식에서는 키 절차의 첫 기록을 올렸는지).
+     * escrowKeyId 는 문턱 방식에서 내가 등록한 비밀의 식별값이다.
+     */
+    trustee: { index: number; keySubmitted: boolean; escrowKeyId?: string } | null;
     permissions: string[];
   };
   /**
@@ -210,8 +241,8 @@ export type BoxElection = {
   opensAt: string;
   closesAt: string;
   head: { count: number; chainHash: string };
-  /** 부분 복호화를 낸 위원 번호와 필요한 수 */
-  decryptions: { submitted: number[]; required: number; held?: boolean };
+  /** 부분 복호화를 낸 위원 번호와 개표에 필요한 수. 문턱 방식이면 위원 수(trustees)도 온다 */
+  decryptions: { submitted: number[]; required: number; trustees?: number; held?: boolean };
 };
 export type BallotSubmission = { token: string; signature: string; ballot: string };
 export type BallotAccepted = { receipt: string; revision: number; chainHash: string };

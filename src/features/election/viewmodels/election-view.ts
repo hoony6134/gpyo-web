@@ -1,10 +1,11 @@
-import { safeMaterials } from '@/common/utils';
+import { formatNumber, safeMaterials } from '@/common/utils';
 import {
   type BallotType,
   type Decision,
   type ElectionDetail,
   type ElectionStatus,
   type Extension,
+  type KeyModeInfo,
   type Material,
   type Milestone,
   type ResultOutcome,
@@ -293,4 +294,42 @@ export function rankedOrderOf(outcome: unknown, k: number): number[] | null {
   return Array.isArray(order) && order.every((o) => Number.isInteger(o))
     ? (order as number[])
     : null;
+}
+
+// ── 개표 위원 키의 방식 ──
+
+/**
+ * 키 방식을 한 문장으로. 누가 보든 같은 문장이다.
+ * 기명투표(개표 위원이 없다)이거나 옛 서버라 값이 없으면 null.
+ */
+export function keyModeLine(mode: KeyModeInfo | null | undefined): string | null {
+  if (!mode || mode.trustees < 1) return null;
+  const n = formatNumber(mode.trustees);
+  if (mode.mode === 'THRESHOLD' && mode.threshold !== null)
+    return mode.threshold >= mode.trustees
+      ? `개표 위원 ${n}명이 모두 모여야 개표해요`
+      : `개표 위원 ${n}명 중 ${formatNumber(mode.threshold)}명이 모이면 개표해요`;
+  return `개표 위원 ${n}명이 모두 모여야 개표해요`;
+}
+
+/** 문턱 방식(실험 기능)인지 */
+export const isThreshold = (mode: KeyModeInfo | null | undefined): boolean =>
+  mode?.mode === 'THRESHOLD';
+
+/** 16진 글자를 네 자씩 끊어 읽기 쉽게 한다 */
+export const groupHex = (hex: string, size = 4): string =>
+  (hex.match(new RegExp(`.{1,${size}}`, 'g')) ?? []).join(' ');
+
+/** 게시판의 마지막 체인 해시를 줄여 적은 값 (앞 16자) */
+export const shortHead = (head: string): string => groupHex(head.slice(0, 16));
+
+/** 키 절차에 올라온 불만 한 건을 문장으로. who 는 위원 번호(0부터)를 부르는 이름으로 바꾼다 */
+export function verdictLine(
+  v: { by: number; against: number; atFault: number },
+  who: (index: number) => string,
+): string {
+  const head = `${who(v.by)} 위원이 ${who(v.against)} 위원에게서 틀린 조각을 받았다고 알렸어요.`;
+  return v.atFault === v.against
+    ? `${head} 공개된 값으로 확인해 보니 조각이 정말 틀렸어요.`
+    : `${head} 공개된 값으로 확인해 보니 조각은 맞았어요.`;
 }

@@ -5,9 +5,13 @@ import { randomBytes, toB64u } from './bytes';
 import {
   type EscrowContext,
   checkPhraseTag,
+  expectKind,
+  openWithPasskey,
+  openWithPhrase,
   phraseKeyPair,
   phraseTag,
   publicKeyOf,
+  thresholdKeyId,
   unwrapWithPasskey,
   unwrapWithPhrase,
   wrapForPhrase,
@@ -153,5 +157,65 @@ describe('보관분 감싸기와 풀기', () => {
     await expect(checkPhraseTag(prf, 'u-a', pair.publicKey, null)).rejects.toMatchObject({
       reason: 'TAMPERED',
     });
+  });
+});
+
+describe('문턱 방식의 비밀을 맡길 때의 표시', () => {
+  const secret = 'ab'.repeat(32);
+  const ctxOf = async (s: string): Promise<EscrowContext> => ({
+    userId: 'u-a',
+    electionId: 'e-th',
+    index: 1,
+    h: await thresholdKeyId(s),
+  });
+
+  it('식별값은 비밀에서만 나오고, 비밀을 드러내지 않는다', async () => {
+    const id = await thresholdKeyId(secret);
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    expect(id).not.toBe(secret);
+    expect(await thresholdKeyId(secret)).toBe(id);
+    expect(await thresholdKeyId('cd'.repeat(32))).not.toBe(id);
+    await expect(thresholdKeyId('xyz')).rejects.toThrow();
+  });
+
+  it('표시를 붙여 감싸고, 풀면 문턱 방식의 비밀로만 읽힌다', async () => {
+    const ctx = await ctxOf(secret);
+    const prf = randomBytes(32);
+    const pair = await phraseKeyPair(randomBytes(32));
+    const pw = await wrapWithPasskey(prf, ctx, { kind: 'threshold', x: secret });
+    const rw = await wrapForPhrase(pair.publicKey, ctx, { kind: 'threshold', x: secret });
+    // 머리 6바이트가 붙어 암호문이 전원 방식(64자)보다 길다
+    expect(pw.ct.length).toBe(72);
+    expect(JSON.stringify([pw, rw])).not.toContain(secret);
+
+    expect(await openWithPasskey(prf, ctx, pw)).toEqual({ kind: 'threshold', x: secret });
+    expect(await openWithPhrase(pair, ctx, rw)).toEqual({ kind: 'threshold', x: secret });
+    expect(await unwrapWithPasskey(prf, ctx, pw, 'threshold')).toBe(secret);
+    expect(await unwrapWithPhrase(pair, ctx, rw, 'threshold')).toBe(secret);
+    // 전원 방식의 비밀키로 읽으려 하면 거절한다
+    await expect(unwrapWithPasskey(prf, ctx, pw)).rejects.toMatchObject({ reason: 'KIND' });
+    await expect(unwrapWithPhrase(pair, ctx, rw)).rejects.toMatchObject({ reason: 'KIND' });
+  });
+
+  it('전원 방식의 비밀키는 예전 그대로 32바이트로 감싸고, 문턱 방식의 비밀로는 읽히지 않는다', async () => {
+    const { x, ctx } = make();
+    const prf = randomBytes(32);
+    const w = await wrapWithPasskey(prf, ctx, x);
+    expect(w.ct.length).toBe(64);
+    expect(await openWithPasskey(prf, ctx, w)).toEqual({ kind: 'scalar', x });
+    await expect(unwrapWithPasskey(prf, ctx, w, 'threshold')).rejects.toMatchObject({
+      reason: 'KIND',
+    });
+    expect(() => expectKind({ kind: 'scalar', x }, 'threshold')).toThrow();
+    expect(expectKind({ kind: 'scalar', x }, 'scalar')).toBe(x);
+  });
+
+  it('표시만 바꿔 같은 값을 다른 종류로 맡길 수 없다: 식별값이 맞지 않는다', async () => {
+    const { x, ctx } = make();
+    const prf = randomBytes(32);
+    // 전원 방식의 공개키를 식별값으로 둔 채 문턱 방식이라고 감싸면 감싸는 쪽에서 거절한다
+    await expect(wrapWithPasskey(prf, ctx, { kind: 'threshold', x })).rejects.toBeTruthy();
+    // 문턱 방식의 식별값을 둔 채 전원 방식의 비밀키라고 감싸는 것도 마찬가지다
+    await expect(wrapWithPasskey(prf, await ctxOf(secret), secret)).rejects.toBeTruthy();
   });
 });

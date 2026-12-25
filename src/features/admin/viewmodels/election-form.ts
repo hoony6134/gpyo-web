@@ -14,6 +14,7 @@ import {
   type ApprovalRules,
   type BallotType,
   type CreateElectionInput,
+  type KeyMode,
   type OptionInput,
   type RankedDenominator,
   type RankedTieBreak,
@@ -104,6 +105,10 @@ export type ElectionForm = {
   closesAt: string;
   /** SECRET: 비밀투표, OPEN: 기명투표 */
   ballotType: BallotType;
+  /** 개표 위원 키의 방식(비밀투표만). THRESHOLD 는 실험 기능이다 */
+  keyMode: KeyMode;
+  /** 문턱 방식에서 개표에 필요한 위원 수 */
+  keyThreshold: number;
   contestTitle: string;
   contestType: FormContestType;
   /** 당선·가결 기준. 안건 유형마다 따로 둔다 */
@@ -176,6 +181,27 @@ export const milestonesToSend = (drafts: MilestoneDraft[]) =>
 
 const local = (d: dayjs.Dayjs) => d.format('YYYY-MM-DDTHH:mm');
 
+/** 문턱 방식에서 개표에 필요한 위원 수의 범위. 한 명이면 위원 누구든 혼자 표를 열 수 있어 받지 않는다 */
+export const MIN_KEY_THRESHOLD = 2;
+export const MAX_TRUSTEES = 32;
+
+/** 문턱 방식을 쓰는 선거인지. 기명투표에는 개표 위원이 없어 방식이 없다 */
+export const usesThreshold = (form: Pick<ElectionForm, 'ballotType' | 'keyMode'>): boolean =>
+  form.ballotType === 'SECRET' && form.keyMode === 'THRESHOLD';
+
+/**
+ * 문턱 방식의 설정을 위원 수에 비춰 본 주의. 막지는 않는다(위원은 나중에 지정한다).
+ * trustees 는 지금 지정된 개표 위원 수이고, 아직 모르면 주지 않는다.
+ */
+export function keyThresholdAdvice(threshold: number, trustees?: number): string | null {
+  if (trustees === undefined || trustees === 0) return null;
+  if (threshold > trustees)
+    return `지금 지정한 개표 위원은 ${trustees}명이에요. ${threshold}명이 필요하다고 정하면 위원을 더 지정하기 전에는 키 절차를 시작할 수 없어요.`;
+  if (threshold === trustees)
+    return `개표 위원 ${trustees}명이 모두 필요해요. 전원 참여와 마찬가지로 한 명이라도 키를 잃으면 개표할 수 없어서, 문턱 방식을 쓰는 이점이 없어요.`;
+  return null;
+}
+
 /** 하우스장 선거 프리셋에 맞춘 기본값. 투표율 페이지는 "만들지 않음"이 기본이다. */
 export function defaultElectionForm(now = new Date()): ElectionForm {
   const start = dayjs(now).add(1, 'day').hour(8).minute(0).second(0);
@@ -184,6 +210,8 @@ export function defaultElectionForm(now = new Date()): ElectionForm {
     opensAt: local(start),
     closesAt: local(start.hour(20)),
     ballotType: 'SECRET',
+    keyMode: 'ALL',
+    keyThreshold: MIN_KEY_THRESHOLD,
     contestTitle: '',
     contestType: 'SINGLE',
     winRule: { SINGLE: 'PLURALITY', YES_NO: 'MAJORITY_VALID' },
@@ -310,6 +338,17 @@ export function validateElectionForm(form: ElectionForm, electorate?: number): s
     errors.push('후보(선택지)를 한 줄에 하나씩 적어 주세요.');
   if (form.contestType === 'RANKED' && form.ballotType === 'OPEN')
     errors.push('순위 선택은 비밀투표에서만 쓸 수 있어요. 안건 유형이나 투표 방식을 바꿔 주세요.');
+  if (
+    usesThreshold(form) &&
+    !(
+      Number.isInteger(form.keyThreshold) &&
+      form.keyThreshold >= MIN_KEY_THRESHOLD &&
+      form.keyThreshold <= MAX_TRUSTEES
+    )
+  )
+    errors.push(
+      `개표에 필요한 위원 수는 ${MIN_KEY_THRESHOLD}명에서 ${MAX_TRUSTEES}명 사이여야 해요. 한 명이면 위원 누구든 혼자 표를 열 수 있어요.`,
+    );
   if (new Set(candidates).size !== candidates.length) errors.push('같은 선택지가 두 번 있어요.');
   const badMaterials = candidates.filter((_, i) =>
     materialDraftsOf(form, i).some((m) => materialIssue(m)),
@@ -362,8 +401,21 @@ export function optionInputsOf(form: ElectionForm): OptionInput[] {
   });
 }
 
-export function toCreateInput(form: ElectionForm): CreateElectionInput {
+/**
+ * previousKeyMode 는 고치는 초안의 지금 방식이다. 방식은 문턱 방식을 고르거나 문턱 방식에서 되돌릴 때만 보낸다:
+ * 보내지 않으면 서버는 전원 방식으로 만들고, 고칠 때는 그대로 둔다.
+ */
+export function toCreateInput(
+  form: ElectionForm,
+  previousKeyMode: KeyMode = 'ALL',
+): CreateElectionInput {
+  const threshold = usesThreshold(form);
   return {
+    ...(threshold
+      ? { keyMode: 'THRESHOLD' as const, keyThreshold: form.keyThreshold }
+      : previousKeyMode === 'THRESHOLD'
+        ? { keyMode: 'ALL' as const }
+        : {}),
     title: form.title.trim(),
     opensAt: dayjs(form.opensAt).toISOString(),
     closesAt: dayjs(form.closesAt).toISOString(),
@@ -451,6 +503,8 @@ export function formFromStatus(status: AdminStatus): ElectionForm {
     opensAt: local(dayjs(status.opensAt)),
     closesAt: local(dayjs(status.closesAt)),
     ballotType: status.ballotType === 'OPEN' ? 'OPEN' : 'SECRET',
+    keyMode: status.keyMode?.mode === 'THRESHOLD' ? 'THRESHOLD' : 'ALL',
+    keyThreshold: status.keyMode?.threshold ?? base.keyThreshold,
     contestTitle: contest && contest.title !== status.title ? contest.title : '',
     contestType: type,
     optionsText: type === 'YES_NO' ? '' : candidates.map((o) => o.label).join('\n'),

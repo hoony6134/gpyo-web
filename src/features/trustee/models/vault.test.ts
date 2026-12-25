@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { HttpError } from '@/common/lib/http';
 
 import { toB64u } from './bytes';
+import { thresholdKeyId } from './escrow';
 import { type PasskeyProvider } from './passkey';
 import { encodePhrase, newPhraseEntropy } from './phrase';
 import {
@@ -539,5 +540,68 @@ describe('키 보관소의 흐름 (가짜 인증기, 가짜 서버)', () => {
       reason: 'WRONG_KEY',
     });
     expect(server.rows[0].passkeyVerifiedAt).toBeNull();
+  });
+});
+
+describe('문턱 방식의 비밀을 보관소에 맡기기', () => {
+  const secretKey = async (electionId: string, index: number) => {
+    const x = nodeRandom(32).toString('hex');
+    return { electionId, index, x, h: await thresholdKeyId(x), kind: 'threshold' as const };
+  };
+
+  it('전원 방식의 비밀키와 똑같이 맡기고 되받아 풀어 보며, 서버에는 암호문만 간다', async () => {
+    const server = fakeServer();
+    const a = account(server, 'u-a');
+    const s = await setup(a);
+    const k = await secretKey('e-1', 0);
+    await storeKey(a.deps, s.vault, s.unlocked, k);
+    expect(JSON.stringify([server.rows, [...server.vaults], server.puts])).not.toContain(k.x);
+    expect(server.rows.map((r) => [!!r.passkeyVerifiedAt, r.h])).toEqual([[true, k.h]]);
+
+    const v = await a.deps.api.get();
+    const byPasskey = await unlock(a.deps, v, { kind: 'passkey' });
+    expect(await openKey(a.deps, byPasskey, k)).toBe(k.x);
+    const byPhrase = await unlock(a.deps, v, { kind: 'phrase', words: s.words });
+    expect(await openKey(a.deps, byPhrase, k)).toBe(k.x);
+  });
+
+  it('문턱 방식의 비밀을 전원 방식의 비밀키로 꺼낼 수 없고, 그 반대도 안 된다', async () => {
+    const server = fakeServer();
+    const a = account(server, 'u-a');
+    const s = await setup(a);
+    const th = await secretKey('e-1', 0);
+    const all = key('e-2', 1);
+    await storeKey(a.deps, s.vault, s.unlocked, th);
+    await storeKey(a.deps, s.vault, s.unlocked, all);
+    const u = await unlock(a.deps, await a.deps.api.get(), { kind: 'passkey' });
+    await expect(
+      openKey(a.deps, u, { electionId: th.electionId, index: th.index, h: th.h }),
+    ).rejects.toMatchObject({ reason: 'KIND' });
+    await expect(openKey(a.deps, u, { ...all, kind: 'threshold' })).rejects.toMatchObject({
+      reason: 'KIND',
+    });
+    expect(await openKey(a.deps, u, all)).toBe(all.x);
+  });
+
+  it('패스키나 복구 문구를 바꿔 다시 감싸도 종류가 그대로다', async () => {
+    const server = fakeServer();
+    const a = account(server, 'u-a');
+    const s = await setup(a);
+    const th = await secretKey('e-1', 0);
+    const all = key('e-2', 1);
+    await storeKey(a.deps, s.vault, s.unlocked, th);
+    await storeKey(a.deps, s.vault, s.unlocked, all);
+
+    const entropy = newPhraseEntropy();
+    const words = (await encodePhrase(entropy)).join(' ');
+    const v = await a.deps.api.get();
+    await replacePhrase(a.deps, v, await unlock(a.deps, v, { kind: 'passkey' }), entropy);
+    const after = await a.deps.api.get();
+    const byPhrase = await unlock(a.deps, after, { kind: 'phrase', words });
+    expect(await openKey(a.deps, byPhrase, th)).toBe(th.x);
+    expect(await openKey(a.deps, byPhrase, all)).toBe(all.x);
+    await expect(openKey(a.deps, byPhrase, { ...all, kind: 'threshold' })).rejects.toMatchObject({
+      reason: 'KIND',
+    });
   });
 });

@@ -9,6 +9,8 @@ import {
   approvalRulesOf,
   candidatesOf,
   defaultElectionForm,
+  keyThresholdAdvice,
+  usesThreshold,
   formFromStatus,
   materialDraftsOf,
   materialIssue,
@@ -498,5 +500,71 @@ describe('투표율 마일스톤 입력', () => {
       '마일스톤은 5개까지 둘 수 있어요.',
     ]);
     expect(validateElectionForm({ ...base(), milestones: six.slice(0, 5) })).toEqual([]);
+  });
+});
+
+describe('개표 위원 키의 방식 (문턱 방식은 실험 기능)', () => {
+  it('기본은 전원 참여이고, 그때는 방식을 보내지 않아 예전 요청과 같다', () => {
+    const form = filled();
+    expect(form.keyMode).toBe('ALL');
+    const input = toCreateInput(form);
+    expect('keyMode' in input).toBe(false);
+    expect('keyThreshold' in input).toBe(false);
+    expect(validateElectionForm(form)).toEqual([]);
+  });
+
+  it('문턱 방식을 고르면 방식과 필요한 위원 수를 보낸다', () => {
+    const input = toCreateInput({ ...filled(), keyMode: 'THRESHOLD', keyThreshold: 3 });
+    expect(input).toMatchObject({ keyMode: 'THRESHOLD', keyThreshold: 3 });
+  });
+
+  it('문턱 방식이던 초안을 전원 참여로 되돌릴 때만 ALL 을 보낸다', () => {
+    expect(toCreateInput(filled(), 'THRESHOLD')).toMatchObject({ keyMode: 'ALL' });
+    expect('keyThreshold' in toCreateInput(filled(), 'THRESHOLD')).toBe(false);
+  });
+
+  it('기명투표에는 개표 위원이 없어 방식을 보내지 않는다', () => {
+    const form = { ...filled(), ballotType: 'OPEN' as const, keyMode: 'THRESHOLD' as const };
+    expect(usesThreshold(form)).toBe(false);
+    expect('keyThreshold' in toCreateInput(form)).toBe(false);
+    // 문턱 방식이던 초안을 기명투표로 바꾸면 방식도 되돌린다
+    expect(toCreateInput(form, 'THRESHOLD')).toMatchObject({ keyMode: 'ALL' });
+  });
+
+  it('필요한 위원 수는 2명부터 32명까지다. 1명은 받지 않는다', () => {
+    const of = (keyThreshold: number) =>
+      validateElectionForm({ ...filled(), keyMode: 'THRESHOLD', keyThreshold });
+    expect(of(2)).toEqual([]);
+    expect(of(32)).toEqual([]);
+    for (const bad of [1, 0, 33, 2.5]) expect(of(bad).join(' ')).toContain('2명에서 32명');
+    // 전원 참여일 때는 이 값을 보지 않는다
+    expect(validateElectionForm({ ...filled(), keyThreshold: 1 })).toEqual([]);
+  });
+
+  it('위원 수에 비춰 주의를 준다: 전원이 필요하면 이점이 없고, 위원이 모자라면 시작할 수 없다', () => {
+    expect(keyThresholdAdvice(2, undefined)).toBeNull();
+    expect(keyThresholdAdvice(2, 0)).toBeNull();
+    expect(keyThresholdAdvice(3, 5)).toBeNull();
+    expect(keyThresholdAdvice(3, 3)).toContain('이점이 없어요');
+    expect(keyThresholdAdvice(4, 3)).toContain('시작할 수 없어요');
+  });
+
+  it('저장된 초안에서 방식을 되읽는다. 옛 서버가 방식을 주지 않으면 전원 참여다', () => {
+    const base = {
+      title: 't',
+      ballotType: 'SECRET',
+      contests: [{ title: '', options: ['찬성', '반대'], type: 'YES_NO' }],
+      rules: {},
+      trustees: [],
+      turnoutVisibility: 'PUBLIC',
+      turnoutRefreshMin: 60,
+    };
+    const threshold = formFromStatus({
+      ...base,
+      keyMode: { mode: 'THRESHOLD', threshold: 3, trustees: 5 },
+    } as unknown as AdminStatus);
+    expect([threshold.keyMode, threshold.keyThreshold]).toEqual(['THRESHOLD', 3]);
+    const old = formFromStatus(base as unknown as AdminStatus);
+    expect([old.keyMode, old.keyThreshold]).toEqual(['ALL', 2]);
   });
 });

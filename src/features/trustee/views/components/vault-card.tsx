@@ -36,7 +36,7 @@ function passkeyRefusalText() {
     : '이 브라우저에서는 패스키로 키를 보관할 수 없어요. 최신 Chrome, Safari, Edge에서 다시 해 보세요.';
 }
 
-export function VaultCard({ vault, target, importer }: VaultCard.Props) {
+export function VaultCard({ vault, target, importer, secretFile }: VaultCard.Props) {
   const [setup, setSetup] = useState<{ passkey: boolean } | null>(null);
   const [panel, setPanel] = useState<'check' | 'passkey' | 'phrase' | null>(null);
   const [askPasskey, setAskPasskey] = useState(false);
@@ -162,8 +162,9 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
           {panel === 'check' && (
             <>
               <span className="text-ink-2 text-[15px] leading-[22px]">
-                맡겨 둔 키를 지금 실제로 열어서 등록된 공개키와 맞는지 봐요. 투표가 끝나기 전에 미리
-                해 두면 안심할 수 있어요.
+                {target.kind === 'threshold'
+                  ? '맡겨 둔 비밀을 지금 실제로 열어서 등록된 것과 맞는지 봐요. 투표가 끝나기 전에 미리 해 두면 안심할 수 있어요.'
+                  : '맡겨 둔 키를 지금 실제로 열어서 등록된 공개키와 맞는지 봐요. 투표가 끝나기 전에 미리 해 두면 안심할 수 있어요.'}
               </span>
               <UnlockForm
                 need={{ ready: false, passkey: hasPasskey, phrase: true }}
@@ -176,8 +177,8 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
           )}
           {check.isSuccess && (
             <Notice tone="positive">
-              {check.data === 'passkey' ? '패스키' : '복구 문구'}로 열어 보니 등록된 공개키와
-              맞아요.
+              {check.data === 'passkey' ? '패스키' : '복구 문구'}로 열어 보니{' '}
+              {target.kind === 'threshold' ? '등록된 비밀과' : '등록된 공개키와'} 맞아요.
             </Notice>
           )}
           {check.isError && <Notice tone="negative">{errorMessage(check.error)}</Notice>}
@@ -187,14 +188,16 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
       {importer && (
         <>
           <span className="text-ink-2 text-[15px] leading-[22px]">
-            이 선거의 비밀키를 파일로 보관하고 있다면 여기에 맡겨 둘 수 있어요.
+            {secretFile
+              ? '이 선거의 비밀을 파일로 보관하고 있다면 여기에 맡겨 둘 수 있어요.'
+              : '이 선거의 비밀키를 파일로 보관하고 있다면 여기에 맡겨 둘 수 있어요.'}
           </span>
           <input
             ref={fileInput}
             type="file"
             accept="application/json,.json"
             className="sr-only"
-            aria-label="맡길 비밀키 파일"
+            aria-label={secretFile ? '맡길 비밀 파일' : '맡길 비밀키 파일'}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) importer.pick.mutate(file);
@@ -203,7 +206,7 @@ export function VaultCard({ vault, target, importer }: VaultCard.Props) {
           />
           {!importer.picked ? (
             <Button size="md" variant="secondary" onClick={() => fileInput.current?.click()}>
-              비밀키 파일 맡기기
+              {secretFile ? '비밀 파일 맡기기' : '비밀키 파일 맡기기'}
             </Button>
           ) : (
             <UnlockForm
@@ -327,10 +330,14 @@ export namespace VaultCard {
       electionId: string;
       index: number;
       h: string;
+      /** 문턱 방식의 비밀이면 'threshold'. 주지 않으면 전원 방식의 비밀키 */
+      kind?: 'scalar' | 'threshold';
       passkeyVerifiedAt: string | null;
       phraseVerifiedAt: string | null;
     } | null;
     /** 파일로 보관하던 키를 옮겨 올 수 있을 때만 */
     importer: ReturnType<typeof useEscrowImport> | null;
+    /** 옮겨 오는 파일이 문턱 방식의 비밀 파일인지 (문구만 달라진다) */
+    secretFile?: boolean;
   };
 }

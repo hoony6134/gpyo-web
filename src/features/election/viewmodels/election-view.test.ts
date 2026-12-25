@@ -7,7 +7,12 @@ import {
   decisionView,
   decisionsOf,
   endedNotice,
+  groupHex,
   isOpenBallot,
+  isThreshold,
+  keyModeLine,
+  shortHead,
+  verdictLine,
   lastExtension,
   materialsOf,
   milestoneName,
@@ -240,5 +245,41 @@ describe('투표율 마일스톤', () => {
         ],
       }),
     ).toEqual([{ percent: 50 }, { percent: 75, label: '목표' }]);
+  });
+});
+
+describe('개표 위원 키의 방식을 알리는 말', () => {
+  it('문턱 방식은 몇 명 중 몇 명인지, 전원 방식은 모두 모여야 한다고 알린다', () => {
+    expect(keyModeLine({ mode: 'THRESHOLD', threshold: 3, trustees: 5 })).toBe(
+      '개표 위원 5명 중 3명이 모이면 개표해요',
+    );
+    expect(keyModeLine({ mode: 'ALL', threshold: null, trustees: 3 })).toBe(
+      '개표 위원 3명이 모두 모여야 개표해요',
+    );
+    expect(keyModeLine({ mode: 'THRESHOLD', threshold: 3, trustees: 3 })).toBe(
+      '개표 위원 3명이 모두 모여야 개표해요',
+    );
+    // 위원이 아직 없거나, 기명투표이거나, 옛 서버라 값이 없다
+    expect(keyModeLine({ mode: 'ALL', threshold: null, trustees: 0 })).toBeNull();
+    expect(keyModeLine(null)).toBeNull();
+    expect(keyModeLine(undefined)).toBeNull();
+    expect(isThreshold({ mode: 'THRESHOLD', threshold: 2, trustees: 3 })).toBe(true);
+    expect(isThreshold({ mode: 'ALL', threshold: null, trustees: 3 })).toBe(false);
+    expect(isThreshold(undefined)).toBe(false);
+  });
+
+  it('견줄 값은 네 자씩 끊고, 게시판의 끝 값은 앞 16자만 보여 준다', () => {
+    const hex = '0123456789abcdef'.repeat(4);
+    expect(groupHex(hex).split(' ')).toHaveLength(16);
+    expect(groupHex(hex).replaceAll(' ', '')).toBe(hex);
+    expect(shortHead(hex)).toBe('0123 4567 89ab cdef');
+  });
+
+  it('불만은 누가 누구에게서 틀린 조각을 받았다고 했는지와 확인한 결과를 말한다', () => {
+    const who = (i: number) => `${i + 1}번`;
+    expect(verdictLine({ by: 2, against: 0, atFault: 0 }, who)).toBe(
+      '3번 위원이 1번 위원에게서 틀린 조각을 받았다고 알렸어요. 공개된 값으로 확인해 보니 조각이 정말 틀렸어요.',
+    );
+    expect(verdictLine({ by: 2, against: 0, atFault: 2 }, who)).toContain('조각은 맞았어요');
   });
 });

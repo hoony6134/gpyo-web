@@ -66,14 +66,33 @@ export function checkBoard(board: BoardJson, expect: BoardExpectation): BoardRep
   }
 }
 
-/** [개표 위원의 기기] 게시판을 검증하며 합친 암호문에 대한 자기 몫을 계산한다. */
-export function decryptShare(board: BoardJson, index: number, x: string): ShareJson[][] {
-  return trusteeDecrypt(board, index, x);
+/** 공고된 게시판의 끝: 기록 수와 마지막 체인 해시 */
+export type BoardHeadExpectation = { entries: number; head: string };
+
+/**
+ * [개표 위원의 기기] 게시판을 검증하며 합친 암호문에 대한 자기 몫을 계산한다.
+ * expected 를 주면 받은 게시판이 공고된 것과 다를 때 계산하지 않는다. 문턱 방식에서는 꼭 넘긴다:
+ * 투표함이 일부만 담은 게시판을 주고 복호화를 받아 가는 일을 막는다 (gpyo-crypto PROTOCOL.md 10.2절).
+ * x 는 전원 방식에서는 비밀키, 문턱 방식에서는 키 절차에 쓴 비밀이다.
+ */
+export function decryptShare(
+  board: BoardJson,
+  index: number,
+  x: string,
+  expected?: BoardHeadExpectation,
+): ShareJson[][] {
+  return trusteeDecrypt(board, index, x, expected);
 }
 
 export type BoardJob =
   | { kind: 'verify'; board: BoardJson; expect: BoardExpectation }
-  | { kind: 'decrypt'; board: BoardJson; index: number; x: string };
+  | {
+      kind: 'decrypt';
+      board: BoardJson;
+      index: number;
+      x: string;
+      expected?: BoardHeadExpectation;
+    };
 export type BoardJobResult =
   | { kind: 'verify'; report: BoardReport }
   | { kind: 'decrypt'; shares: ShareJson[][] }
@@ -83,7 +102,7 @@ export function runBoardJob(job: BoardJob): BoardJobResult {
   try {
     return job.kind === 'verify'
       ? { kind: 'verify', report: checkBoard(job.board, job.expect) }
-      : { kind: 'decrypt', shares: decryptShare(job.board, job.index, job.x) };
+      : { kind: 'decrypt', shares: decryptShare(job.board, job.index, job.x, job.expected) };
   } catch (e) {
     return { kind: 'error', reason: e instanceof Error ? e.message : String(e) };
   }
