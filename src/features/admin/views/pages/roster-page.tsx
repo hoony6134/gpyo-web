@@ -11,7 +11,7 @@ import {
   TextField,
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
-import { formatNumber, formatShort, maskStudentId } from '@/common/utils';
+import { formatNumber, formatShort } from '@/common/utils';
 import {
   type RosterDraft,
   downloadRejected,
@@ -252,7 +252,7 @@ export function RosterPage({ orgIds }: RosterPage.Props) {
                   <AdminTable head={['학번', '이름', '메일', '분류']} minWidth={480}>
                     {shown.map((m) => (
                       <tr key={m.studentId}>
-                        <Td header>{maskStudentId(m.studentId)}</Td>
+                        <Td header>{m.studentId}</Td>
                         <Td>{m.name}</Td>
                         <Td>{m.email ?? '—'}</Td>
                         <Td>{m.category ?? '—'}</Td>
