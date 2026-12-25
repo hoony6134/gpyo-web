@@ -19,7 +19,9 @@ export function resolveBoxUrl(boxUrl: string, expectedBase: string): string {
   const url = new URL(boxUrl);
   if (expectedBase && url.origin !== new URL(expectedBase).origin)
     throw new Error('투표함 주소가 이 앱에 설정된 주소와 달라요. 제출하지 않았어요.');
-  return boxUrl.replace(/\/+$/, '');
+  // api 는 투표함의 주소만 알려 준다 (예: https://box.example). 경로 접두 /v1 은 여기서 붙인다.
+  const base = boxUrl.replace(/\/+$/, '');
+  return /\/v1$/.test(base) ? base : `${base}/v1`;
 }
 
 /**
