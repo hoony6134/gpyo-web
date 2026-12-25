@@ -13,5 +13,6 @@ __unconfig*
 todos.json
 
 src/routeTree.gen.ts
-src/@types/*.ts
-!src/@types/string.d.ts
+src/@types/api-schema.ts
+dev-dist
+.render-check

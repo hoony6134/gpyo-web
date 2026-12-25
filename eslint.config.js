@@ -4,7 +4,6 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 import tanstackRouter from '@tanstack/eslint-plugin-router';
-import storybook from 'eslint-plugin-storybook';
 import prettierConfig from 'eslint-config-prettier';
 import importPlugin from 'eslint-plugin-import-x';
 import unusedImports from 'eslint-plugin-unused-imports';
@@ -17,8 +16,7 @@ export default defineConfig(
     ignores: [
       'dist',
       'routeTree.gen.ts',
-      'storybook-static',
-      '.storybook',
+      'scripts/*.cjs',
       'node_modules',
       '**/*.gen.ts',
       'src/@types/*.ts',
@@ -159,15 +157,6 @@ export default defineConfig(
     },
   },
   {
-    files: ['.storybook/**/*.{ts,tsx}'],
-    languageOptions: {
-      ecmaVersion: 2020,
-      parserOptions: {
-        project: undefined,
-      },
-    },
-  },
-  {
     files: ['src/routes/**/*.{ts,tsx}'],
     rules: {
       'check-file/filename-naming-convention': 'off',
@@ -200,7 +189,6 @@ export default defineConfig(
       ],
     },
   },
-  ...storybook.configs['flat/recommended'],
   prettierConfig,
   {
     files: ['**/*.{ts,tsx}'],
