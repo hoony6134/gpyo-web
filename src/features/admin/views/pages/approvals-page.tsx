@@ -2,157 +2,25 @@ import { useState } from 'react';
 
 import { Link } from '@tanstack/react-router';
 
-import {
-  AdminHeader,
-  Button,
-  Card,
-  Notice,
-  Pill,
-  SectionTitle,
-  TextArea,
-} from '@/common/components';
+import { AdminHeader, Card, Notice, Pill, SectionTitle, Skeleton } from '@/common/components';
 import { errorMessage } from '@/common/lib';
-import { formatDateTime, formatShort } from '@/common/utils';
+import { formatDateTime } from '@/common/utils';
 import {
-  NOTE_MAX,
   type ReviewGroup,
-  type ReviewItem,
   groupByElection,
-  requestKindLabel,
+  useActionInbox,
+  useDecideAction,
   useReviewDecision,
   useReviewInbox,
 } from '@/features/admin/viewmodels';
 import { type ElectionStatus, statusBadge } from '@/features/election';
 
-type Draft = { id: string; approve: boolean; note: string };
-
-function Applicant({ item }: { item: ReviewItem }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-      <span className="text-[15px] font-bold break-words">{item.applicant.name}</span>
-      <span className="text-ink-2 text-sm">{item.applicant.studentId ?? '학번 없음'}</span>
-      <Pill>{requestKindLabel(item.kind)}</Pill>
-    </div>
-  );
-}
-
-function PendingRow({ item, draft, setDraft, decide }: PendingRow.Props) {
-  const open = draft?.id === item.id ? draft : null;
-  const busy = decide.isPending && decide.variables?.item.id === item.id;
-  const failed = decide.isError && decide.variables?.item.id === item.id;
-  const noteId = `note-${item.id}`;
-  const start = (approve: boolean) => {
-    decide.reset();
-    setDraft({ id: item.id, approve, note: '' });
-  };
-
-  return (
-    <li className="border-line flex flex-col gap-3 border-b py-5 last:border-b-0 last:pb-1">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <Applicant item={item} />
-        <span className="text-ink-2 text-[13px] leading-[26px]">
-          {formatShort(item.createdAt)} 신청
-        </span>
-      </div>
-      <p className="bg-bg m-0 rounded-xl px-4 py-3 text-[15px] leading-[22px] break-words whitespace-pre-wrap">
-        {item.reason}
-      </p>
-      <span className="text-ink-2 text-[13px] leading-[18px] break-all">
-        {item.applicant.email}
-      </span>
-
-      {item.mine ? (
-        <span className="text-ink-2 text-sm">내 신청이에요. 다른 심사자가 처리해야 해요.</span>
-      ) : open ? (
-        <div className="flex flex-col gap-2.5">
-          <label htmlFor={noteId} className="text-sm font-semibold">
-            {open.approve ? '승인하면서 남길 말 (선택)' : '반려하는 이유'}
-          </label>
-          <TextArea
-            id={noteId}
-            rows={2}
-            maxLength={NOTE_MAX}
-            value={open.note}
-            onChange={(e) => setDraft({ ...open, note: e.target.value })}
-            placeholder={
-              open.approve ? '예: 입사 확인했어요.' : '예: 이 하우스의 거주자 명단에 없어요.'
-            }
-            className="bg-surface border-line-strong border"
-          />
-          <span className="text-ink-2 text-[13px] leading-[18px]">
-            {open.approve
-              ? '승인하면 바로 선거인 명부에 추가되고, 선거인 수가 한 명 늘어요. 되돌릴 수 없어요.'
-              : '적은 이유는 신청한 사람에게 그대로 보여요.'}
-          </span>
-          {failed && <Notice tone="negative">{errorMessage(decide.error)}</Notice>}
-          <div className="flex flex-wrap gap-2.5">
-            <Button
-              size="sm"
-              disabled={busy || (!open.approve && !open.note.trim())}
-              onClick={() =>
-                decide.mutate(
-                  { item, approve: open.approve, note: open.note },
-                  { onSuccess: () => setDraft(null) },
-                )
-              }
-            >
-              {busy ? '처리하는 중' : open.approve ? '승인하고 명부에 추가' : '반려하기'}
-            </Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>
-              취소
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2.5">
-          {!item.approvable && (
-            <span className="text-warning text-sm font-semibold">
-              투표가 끝나서 승인할 수 없어요. 반려로 정리해 주세요.
-            </span>
-          )}
-          <div className="flex flex-wrap gap-2.5">
-            {item.approvable && (
-              <Button size="sm" onClick={() => start(true)}>
-                승인
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => start(false)}>
-              반려
-            </Button>
-          </div>
-        </div>
-      )}
-    </li>
-  );
-}
-
-namespace PendingRow {
-  export type Props = {
-    item: ReviewItem;
-    draft: Draft | null;
-    setDraft: (d: Draft | null) => void;
-    decide: ReturnType<typeof useReviewDecision>;
-  };
-}
-
-function DecidedRow({ item }: { item: ReviewItem }) {
-  const approved = item.status === 'APPROVED';
-  return (
-    <li className="border-line flex flex-col gap-1.5 border-b py-3.5 last:border-b-0 last:pb-1">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <Applicant item={item} />
-        <Pill tone={approved ? 'positive' : 'negative'}>{approved ? '승인' : '반려'}</Pill>
-      </div>
-      {item.note && (
-        <span className="text-sm leading-5 break-words whitespace-pre-wrap">{item.note}</span>
-      )}
-      <span className="text-ink-2 text-[13px] leading-[18px]">
-        {item.decidedAt ? formatShort(item.decidedAt) : '—'}
-        {item.decidedBy && ` · ${item.decidedBy}`}
-      </span>
-    </li>
-  );
-}
+import {
+  DecidedRow,
+  PendingActionList,
+  PendingRow,
+  type ReviewDraft as Draft,
+} from '../components';
 
 function ElectionCard({ group, draft, setDraft, decide }: ElectionCard.Props) {
   const badge = statusBadge(group.status as ElectionStatus);
@@ -222,6 +90,9 @@ export function ApprovalReviewPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const groups = groupByElection(inbox.data ?? []);
   const waiting = groups.reduce((n, g) => n + g.pending.length, 0);
+  const actions = useActionInbox();
+  const decideAction = useDecideAction();
+  const actionsWaiting = (actions.data ?? []).filter((a) => a.status === 'PENDING').length;
 
   return (
     <>
@@ -236,13 +107,16 @@ export function ApprovalReviewPage() {
         }
       />
       <p className="text-ink-2 m-0 text-sm leading-5">
-        선거인 명부에 없는 사람이 보낸 이의신청이에요. 승인하면 그 선거의 명부에만 추가되고, 처리한
-        내용은 감사 로그에 남아요.
+        선거인 명부에 없는 사람이 보낸 이의신청이 모든 선거에서 모여요. 승인하면 그 선거의 명부에만
+        추가되고, 처리한 내용은 감사 로그에 남아요. 선거 하나만 보려면 그 선거의 관리 화면에서
+        심사할 수 있어요.
       </p>
       {inbox.isError && <Notice tone="negative">{errorMessage(inbox.error)}</Notice>}
       {inbox.isPending && (
-        <Card tone="admin">
-          <span className="text-ink-2 text-sm">불러오는 중이에요.</span>
+        <Card tone="admin" className="flex flex-col gap-3" aria-busy="true">
+          <Skeleton className="h-5 w-2/5" />
+          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="h-4 w-3/5" />
         </Card>
       )}
       {inbox.data && groups.length === 0 && (
@@ -262,6 +136,32 @@ export function ApprovalReviewPage() {
           decide={decide}
         />
       ))}
+
+      <Card tone="admin" as="section" className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SectionTitle>다른 관리자의 승인이 필요한 일</SectionTitle>
+          {actions.data && (
+            <Pill tone={actionsWaiting ? 'warning' : 'neutral'}>
+              {actionsWaiting ? `대기 ${actionsWaiting}건` : '대기 없음'}
+            </Pill>
+          )}
+        </div>
+        <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+          연장, 조기 종료, 취소처럼 여러 사람이 승인해야 실행되는 요청이에요. 내가 승인할 수 있는
+          요청과 내가 낸 요청이 모든 선거에서 모여요. 선거마다 따로 보려면 그 선거의 관리 화면을
+          열어 주세요.
+        </p>
+        {actions.isError && <Notice tone="negative">{errorMessage(actions.error)}</Notice>}
+        {actions.isPending && <Skeleton className="mt-3 h-5 w-3/5" />}
+        {actions.data && (
+          <PendingActionList
+            actions={actions.data}
+            decide={decideAction}
+            showElection
+            empty="기다리는 요청이 없어요."
+          />
+        )}
+      </Card>
     </>
   );
 }

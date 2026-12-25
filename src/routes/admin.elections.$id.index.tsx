@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 
-import { MonitorPage } from '@/features/admin';
+import { ElectionAdminPage } from '@/features/admin';
 import { useSession } from '@/features/auth';
 
 export const Route = createFileRoute('/admin/elections/$id/')({
@@ -9,5 +9,5 @@ export const Route = createFileRoute('/admin/elections/$id/')({
 
 function RouteComponent() {
   const session = useSession();
-  return <MonitorPage id={Route.useParams().id} userId={session?.user.id ?? ''} />;
+  return <ElectionAdminPage id={Route.useParams().id} userId={session?.user.id ?? ''} />;
 }

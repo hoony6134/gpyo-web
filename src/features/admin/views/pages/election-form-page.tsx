@@ -18,41 +18,55 @@ import {
 import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatNumber } from '@/common/utils';
 import {
+  APPROVAL_GROUPS,
+  type AdminStatus,
   type ElectionForm,
+  MAX_OTHER_APPROVERS,
+  WIN_RULE_CHOICES,
   candidatesOf,
   defaultElectionForm,
+  formFromStatus,
   materialDraftsOf,
   optionsOf,
   toCreateInput,
   useCreateElection,
   useManagedOrgs,
+  useUpdateElection,
   useVersionChoices,
   validateElectionForm,
   withMaterials,
   withOptionsText,
 } from '@/features/admin/viewmodels';
 
-import { ChipNumber, ChipSelect, MaterialsEditor, RankedSettings, SettingRow } from '../components';
+import {
+  ChipNumber,
+  ChipSelect,
+  MaterialsEditor,
+  MilestonesEditor,
+  RankedSettings,
+  SettingRow,
+} from '../components';
 
-const approvals = [
-  '명부에 사람을 넣거나 빼는 수동 승인',
-  '확정 후 명부 변경',
-  '연장 일정 확정',
-  '조기 종료와 취소',
-  '미개표 종결과 무효 처리',
-  '투표자 명단 추출',
-];
-
-export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
+/**
+ * 선거 설정. 새 선거를 만들 때와 초안을 고칠 때 같은 화면을 쓴다.
+ * 고칠 때는 edit 으로 초안의 지금 설정을 받아 채워 두고, 저장하면 초안을 덮어쓴다.
+ */
+export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
   const navigate = useNavigate();
   const orgs = useManagedOrgs(orgIds);
-  const [form, setForm] = useState<ElectionForm>(() => defaultElectionForm());
+  const [form, setForm] = useState<ElectionForm>(() =>
+    edit ? formFromStatus(edit.status) : defaultElectionForm(),
+  );
   const [pickedOrg, setPickedOrg] = useState('');
-  const org = orgs.find((o) => o.id === pickedOrg)?.id ?? orgs[0]?.id;
+  const org = edit ? edit.status.orgId : (orgs.find((o) => o.id === pickedOrg)?.id ?? orgs[0]?.id);
   const [errors, setErrors] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const versions = useVersionChoices(org);
   const create = useCreateElection();
+  const update = useUpdateElection(edit?.id ?? '');
+  const saving = create.isPending || update.isPending;
+  const failure = create.isError ? create.error : update.isError ? update.error : null;
+  const ruleType = form.contestType === 'YES_NO' ? 'YES_NO' : 'SINGLE';
 
   const set = <K extends keyof ElectionForm>(key: K, value: ElectionForm[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -70,6 +84,12 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
     setErrors(found);
     setSubmitted(true);
     if (found.length || !org) return;
+    if (edit) {
+      update.mutate(toCreateInput(form), {
+        onSuccess: () => navigate({ to: '/admin/elections/$id', params: { id: edit.id } }),
+      });
+      return;
+    }
     create.mutate(
       { org, input: toCreateInput(form) },
       {
@@ -81,7 +101,10 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
 
   return (
     <form onSubmit={submit} className="contents">
-      <AdminHeader eyebrow="새 선거" title="투표 규칙을 정해 주세요" />
+      <AdminHeader
+        eyebrow={edit ? '초안 고치기' : '새 선거'}
+        title={edit ? '투표 규칙을 고쳐 주세요' : '투표 규칙을 정해 주세요'}
+      />
       <div className="flex flex-wrap items-start gap-6 max-[760px]:gap-4">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-5 max-[760px]:gap-4">
           <Card tone="admin" as="section" className="flex flex-col gap-4">
@@ -109,7 +132,7 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 />
               </Field>
             </div>
-            {orgs.length > 1 && (
+            {!edit && orgs.length > 1 && (
               <Field label="단체">
                 <ChipSelect
                   value={org ?? ''}
@@ -127,7 +150,7 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 </ChipSelect>
               </Field>
             )}
-            {orgs.length === 0 && (
+            {!edit && orgs.length === 0 && (
               <Notice tone="warning">선거를 만들 수 있는 단체가 없어요.</Notice>
             )}
             <Field label="명단 버전">
@@ -159,6 +182,12 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 placeholder="예: G — 명단의 분류 열이 이 값인 사람만"
               />
             </Field>
+            {edit && (
+              <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+                명단이나 분류를 바꾸면, 미리 가져와서 고쳐 둔 선거인 명부는 버리고 확정할 때 새
+                명단에서 다시 만들어요.
+              </p>
+            )}
           </Card>
 
           <Card tone="admin" as="section" className="flex flex-col gap-5">
@@ -166,14 +195,21 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
             <Choice label="투표 내용">
               <SegmentedControl
                 label="투표 내용"
-                value="SECRET"
-                onChange={() => undefined}
+                value={form.ballotType}
+                onChange={(v) => set('ballotType', v)}
                 options={[
                   { value: 'SECRET', label: '비밀투표' },
-                  { value: 'OPEN', label: '기명투표 (준비 중)', disabled: true },
+                  { value: 'OPEN', label: '기명투표' },
                 ]}
               />
             </Choice>
+            {form.ballotType === 'OPEN' && (
+              <Notice tone="warning">
+                기명투표는 누가 무엇을 골랐는지 기록돼요. 개표한 뒤에 선거 관리자가 사람별 선택을 볼
+                수 있고, 선거인에게는 투표하기 전에 이 사실을 알려요. 표를 암호화하지 않아서 개표
+                위원과 투표함을 쓰지 않아요.
+              </Notice>
+            )}
             <Choice label="안건 유형">
               <SegmentedControl
                 label="안건 유형"
@@ -219,6 +255,45 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 onTieBreak={(v) => set('rankedTieBreak', v)}
               />
             )}
+            {form.contestType !== 'RANKED' && (
+              <>
+              {form.contestType === 'YES_NO' && (
+                <Choice label="찬반으로 묻는 것">
+                  <SegmentedControl
+                    label="찬반으로 묻는 것"
+                    value={form.yesNoSubject}
+                    onChange={(v) => set('yesNoSubject', v)}
+                    options={[
+                      { value: 'MOTION', label: '안건 (가결, 부결)' },
+                      { value: 'CANDIDATE', label: '후보 (당선, 낙선)' },
+                    ]}
+                  />
+                </Choice>
+              )}
+              <Choice label={form.contestType === 'YES_NO' ? '가결 기준' : '당선 기준'}>
+                <ChipSelect
+                  aria-label={form.contestType === 'YES_NO' ? '가결 기준' : '당선 기준'}
+                  value={form.winRule[ruleType]}
+                  onChange={(e) =>
+                    set('winRule', {
+                      ...form.winRule,
+                      [ruleType]: e.target.value as ElectionForm['winRule']['SINGLE'],
+                    })
+                  }
+                >
+                  {WIN_RULE_CHOICES[ruleType].map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </ChipSelect>
+              </Choice>
+              <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+                결과 화면에 이 기준으로 당선이나 가결 여부를 함께 보여 줘요. 기권은 유효 투표에서
+                빼고, 정확히 절반은 과반으로 보지 않아요.
+              </p>
+              </>
+            )}
           </Card>
 
           <Card tone="admin" as="section" className="flex flex-col gap-2">
@@ -247,25 +322,64 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
 
           <Card tone="admin" as="section" className="px-6 py-2">
             <SectionTitle className="pt-4 pb-1">개표 기준과 연장</SectionTitle>
-            <SettingRow title="개표 기준" description="투표율이 기준에 못 미치면 표를 열지 않아요.">
-              <ChipNumber
-                label="개표 기준 투표율"
-                value={form.quorumPct}
-                onChange={(v) => set('quorumPct', v)}
-                suffix="% 이상"
-                min={1}
-                max={100}
-                disabled={!form.quorumEnabled}
-              />
-              <Switch
+            <SettingRow
+              title="개표 기준"
+              description="기준을 두면 투표율이 거기에 못 미칠 때 표를 열지 않아요. 두지 않으면 투표율과 상관없이 개표해요."
+            >
+              {form.quorumEnabled && (
+                <ChipNumber
+                  label="개표 기준 투표율"
+                  value={form.quorumPct}
+                  onChange={(v) => set('quorumPct', v)}
+                  suffix="% 이상"
+                  min={1}
+                  max={100}
+                />
+              )}
+              <SegmentedControl
                 label="개표 기준"
-                checked={form.quorumEnabled}
-                onChange={(v) => set('quorumEnabled', v)}
+                value={form.quorumEnabled ? 'on' : 'off'}
+                onChange={(v) =>
+                  setForm((f) => ({
+                    ...f,
+                    quorumEnabled: v === 'on',
+                    // 연장은 개표 기준이 있을 때만 쓴다
+                    extensionEnabled: v === 'on' && f.extensionEnabled,
+                  }))
+                }
+                options={[
+                  { value: 'off', label: '개표 기준 없음' },
+                  { value: 'on', label: '기준 두기' },
+                ]}
               />
             </SettingRow>
-            <SettingRow title="연장 허용" description="최대 1회, 본 투표 시간 이내">
-              <Pill>준비 중</Pill>
-              <Switch label="연장 허용" checked={false} onChange={() => undefined} disabled />
+            <SettingRow
+              title="투표율 마일스톤"
+              description="투표율이 어디까지 왔는지 보여 주는 표시예요. 투표율 막대에 눈금으로 나오고, 개표 기준과 달리 개표를 막지 않아요. 개표 기준이 없어도 둘 수 있고 다섯 개까지 적을 수 있어요."
+            />
+            <MilestonesEditor
+              value={form.milestones}
+              onChange={(v) => set('milestones', v)}
+              showAllIssues={submitted}
+            />
+            <SettingRow
+              title="연장 허용"
+              description="투표율이 개표 기준에 못 미쳤을 때 종료 시각을 늦출 수 있어요. 한 번에 처음 정한 투표 기간만큼까지 늘릴 수 있어요."
+            >
+              <ChipNumber
+                label="연장 횟수"
+                value={form.extensionMax}
+                onChange={(v) => set('extensionMax', v)}
+                suffix="번까지"
+                min={1}
+                max={10}
+                disabled={!form.extensionEnabled}
+              />
+              <Switch
+                label="연장 허용"
+                checked={form.extensionEnabled}
+                onChange={(v) => set('extensionEnabled', v)}
+              />
             </SettingRow>
             <SettingRow
               title="조기 종료 허용"
@@ -387,22 +501,35 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
             >
               <Pill tone="accent">항상 켜짐</Pill>
             </SettingRow>
+            <SettingRow
+              title="참여 현황 보기"
+              description="선거 관리자가 누가 아직 투표하지 않았는지 볼 수 있어요. 볼 때마다 감사 기록에 남고, 무엇을 골랐는지는 볼 수 없어요."
+            >
+              <Switch
+                label="참여 현황 보기"
+                checked={form.voterListEnabled}
+                onChange={(v) => set('voterListEnabled', v)}
+              />
+            </SettingRow>
           </Card>
 
-          <Card tone="admin" as="section" className="px-6 pt-2 pb-3">
-            <div className="flex items-center justify-between gap-3 pt-4 pb-1">
-              <SectionTitle>다자 승인</SectionTitle>
-              <Pill>준비 중</Pill>
-            </div>
-            <p className="text-ink-2 m-0 mb-1 text-[13px] leading-[18px]">발의자를 뺀 승인자 수</p>
-            {approvals.map((name) => (
-              <div
-                key={name}
-                className="border-line text-ink-2 flex items-center justify-between gap-3 border-b py-3 text-[15px] last:border-b-0"
-              >
-                <span>{name}</span>
-                <span className="font-bold">—</span>
-              </div>
+          <Card tone="admin" as="section" className="px-6 py-2">
+            <SectionTitle className="pt-4 pb-1">다자 승인</SectionTitle>
+            <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+              민감한 일을 한 사람이 혼자 처리하지 못하게 해요. 요청한 사람 말고 몇 명이 더 승인해야
+              실행할지 정해 주세요. 0명이면 혼자 처리해요. 확정한 뒤에는 바꿀 수 없어요.
+            </p>
+            {APPROVAL_GROUPS.map((g) => (
+              <SettingRow key={g.key} title={g.label}>
+                <ChipNumber
+                  label={`${g.label}에 필요한 다른 승인자 수`}
+                  value={form.approvals[g.key]}
+                  onChange={(v) => set('approvals', { ...form.approvals, [g.key]: v })}
+                  suffix="명"
+                  min={0}
+                  max={MAX_OTHER_APPROVERS}
+                />
+              </SettingRow>
             ))}
           </Card>
         </div>
@@ -432,7 +559,11 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
               <li>관리 화면에서 한 일은 모두 감사 기록에 남아요.</li>
               <li>선거를 확정하면 설정을 바꿀 수 없어요.</li>
               <li>마감 전에는 누구도 중간 집계를 볼 수 없어요.</li>
-              <li>표는 암호화되고, 본인 확인과 분리된 투표함에 따로 보관돼요.</li>
+              <li>
+                {form.ballotType === 'OPEN'
+                  ? '기명투표의 사람별 선택은 개표한 뒤에 권한이 있는 관리자만 볼 수 있어요.'
+                  : '표는 암호화되고, 본인 확인과 분리된 투표함에 따로 보관돼요.'}
+              </li>
               <li>투표 자격은 명부로만 정해져요.</li>
             </ul>
           </Card>
@@ -446,12 +577,16 @@ export function ElectionFormPage({ orgIds }: ElectionFormPage.Props) {
                 </ul>
               </Notice>
             )}
-            {create.isError && <Notice tone="negative">{errorMessage(create.error)}</Notice>}
+            {failure != null && <Notice tone="negative">{errorMessage(failure)}</Notice>}
             <span className="text-ink-2 text-[13px] leading-[18px]">
-              초안으로 저장돼요. 다음 화면에서 개표 위원을 지정하고 확정해요.
+              {edit
+                ? '초안을 덮어써요. 확정하기 전까지는 몇 번이든 고칠 수 있어요.'
+                : form.ballotType === 'OPEN'
+                  ? '초안으로 저장돼요. 다음 화면에서 확인하고 확정해요.'
+                  : '초안으로 저장돼요. 다음 화면에서 개표 위원을 지정하고 확정해요.'}
             </span>
-            <Button type="submit" size="sm" block disabled={create.isPending}>
-              {create.isPending ? '저장하는 중' : '초안 만들기'}
+            <Button type="submit" size="sm" block disabled={saving}>
+              {saving ? '저장하는 중' : edit ? '초안 저장' : '초안 만들기'}
             </Button>
           </Card>
         </aside>
@@ -479,5 +614,9 @@ function Choice({ label, children }: { label: string; children: React.ReactNode 
 }
 
 export namespace ElectionFormPage {
-  export type Props = { orgIds: string[] };
+  export type Props = {
+    orgIds: string[];
+    /** 초안을 고칠 때: 선거 id 와 지금 설정 */
+    edit?: { id: string; status: AdminStatus };
+  };
 }

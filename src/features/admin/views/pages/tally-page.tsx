@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { Link } from '@tanstack/react-router';
 
 import {
@@ -5,24 +7,40 @@ import {
   Button,
   Card,
   CheckBadge,
+  ConfirmDialog,
   Notice,
   Pill,
+  ProgressBar,
   SectionTitle,
+  Skeleton,
   buttonClass,
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
-import { cn, formatNumber, formatPct } from '@/common/utils';
-import { useAdminStatus, useElectionAction } from '@/features/admin/viewmodels';
+import { cn, formatNumber, formatPct, maskStudentId } from '@/common/utils';
+import {
+  electionCan,
+  useAdminStatus,
+  useElectionAction,
+  useOpenBallots,
+  useTallyPreview,
+} from '@/features/admin/viewmodels';
 import {
   type ElectionStatus,
   BoardCheckPanel,
+  MilestoneList,
+  decisionView,
+  decisionsOf,
+  endedNotice,
   isRankedContest,
+  milestoneProgress,
+  milestonesOf,
   phaseOf,
   quorumPctOf,
   useElectionInfo,
+  useReleaseTally,
 } from '@/features/election';
 
-import { StatTile, TieBreakCard } from '../components';
+import { AdminTable, StatTile, Td, TieBreakCard } from '../components';
 
 type StepState = 'done' | 'current' | 'todo';
 
@@ -33,12 +51,20 @@ export function TallyPage({ id }: TallyPage.Props) {
   const info = useElectionInfo(id).data;
   const statusQuery = useAdminStatus(id);
   const action = useElectionAction(id);
+  const release = useReleaseTally(id);
+  const openBallots = useOpenBallots(id);
+  const [asking, setAsking] = useState<'publish' | 'ballots' | null>(null);
+  const [fullIds, setFullIds] = useState(false);
   const status = statusQuery.data;
+  const can = electionCan(info?.me.permissions);
 
+  // 기명투표는 표를 암호화하지 않아서 개표 위원의 복호화 단계가 없다
+  const openBallot = status?.ballotType === 'OPEN';
   const trustees = status?.trustees ?? [];
   const submitted = trustees.filter((t) => t.decryptionSubmitted).length;
-  const allIn = trustees.length > 0 && submitted === trustees.length;
+  const allIn = openBallot || (trustees.length > 0 && submitted === trustees.length);
   const state = status?.status as ElectionStatus | undefined;
+  const ended = state ? endedNotice(state) : null;
   const closed = !!state && phaseOf(state) !== 'open' && phaseOf(state) !== 'upcoming';
   const tallied = state === 'TALLIED' || state === 'PUBLISHED';
   const published = state === 'PUBLISHED';
@@ -47,7 +73,22 @@ export function TallyPage({ id }: TallyPage.Props) {
   const ballots = status?.ballots ?? null;
   const electorate = status?.electorate ?? null;
   const pct = issued !== null && electorate ? (issued / electorate) * 100 : null;
-  const quorumMet = quorum === null || (pct !== null && pct >= quorum);
+  // 마일스톤은 보여 주기만 한다. 개표 단계의 판정에는 쓰지 않는다.
+  const milestones =
+    issued !== null && electorate
+      ? milestoneProgress(milestonesOf(status?.rules), electorate, issued)
+      : [];
+  // 기준을 넘었는지는 서버가 판정한 값을 쓴다. 옛 서버면 투표율로 견준다.
+  const quorumMet =
+    quorum === null ||
+    (status?.quorumMet !== undefined && status.quorumMet !== null
+      ? status.quorumMet
+      : pct !== null && pct >= quorum);
+  // 개표 기준이 있는 비밀투표는 기준 충족을 서버가 확인해 줘야 투표함이 부분 복호화를 받는다
+  const needsRelease = !openBallot && quorum !== null;
+  const released = !needsRelease || !!status?.tallyReleasedAt || tallied;
+  const stored = useTallyPreview(id, tallied && can.tally);
+  const decisions = decisionsOf(stored.data?.outcome);
   const errorPct =
     issued !== null && ballots !== null && issued > 0
       ? (Math.abs(issued - ballots) / issued) * 100
@@ -65,20 +106,36 @@ export function TallyPage({ id }: TallyPage.Props) {
       desc:
         pct === null
           ? '투표율을 불러오는 중이에요.'
-          : `투표율 ${formatPct(pct)}${quorum === null ? ' · 기준 없음' : ` · 기준 ${formatPct(quorum)} ${quorumMet ? '충족' : '미달'}`}`,
-      state: !closed ? 'todo' : quorumMet ? 'done' : 'current',
+          : quorum === null
+            ? `투표율은 ${formatPct(pct)}이고, 개표 기준은 두지 않았어요.`
+            : !quorumMet
+              ? `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}에 못 미쳤어요. 표를 열 수 없어요.`
+              : released
+                ? `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}을 넘었어요.`
+                : `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}을 넘었어요. 확인하면 개표 위원이 복호화를 낼 수 있어요.`,
+      state: !closed ? 'todo' : quorumMet && released ? 'done' : 'current',
     },
-    {
-      title: '개표 위원의 부분 복호화',
-      desc: `위원 ${trustees.length}명 전원이 필요해요. 지금 ${submitted}명이 제출했어요.`,
-      state: !closed ? 'todo' : allIn ? 'done' : 'current',
-    },
+    ...(openBallot
+      ? []
+      : [
+          {
+            title: '개표 위원의 부분 복호화',
+            desc: `위원 ${trustees.length}명 전원이 필요해요. 지금 ${submitted}명이 제출했어요.`,
+            state: (!closed || !quorumMet || !released
+              ? 'todo'
+              : allIn
+                ? 'done'
+                : 'current') as StepState,
+          },
+        ]),
     {
       title: '집계',
-      desc: action.verifying
-        ? `게시판의 표를 하나씩 검증하고 있어요. ${formatNumber(action.verifying.verified)} / ${formatNumber(action.verifying.total)}건을 마쳤어요. 이 화면을 닫지 말아 주세요.`
-        : '게시판을 검증한 뒤 합계만 복호화한 결과를 저장해요. 표가 많으면 몇 분 걸릴 수 있어요.',
-      state: tallied ? 'done' : closed && allIn ? 'current' : 'todo',
+      desc: openBallot
+        ? '기록된 표를 세어 결과를 저장해요.'
+        : action.verifying
+          ? `게시판의 표를 하나씩 검증하고 있어요. ${formatNumber(action.verifying.verified)} / ${formatNumber(action.verifying.total)}건을 마쳤어요. 이 화면을 닫지 말아 주세요.`
+          : '게시판을 검증한 뒤 합계만 복호화한 결과를 저장해요. 표가 많으면 몇 분 걸릴 수 있어요.',
+      state: tallied ? 'done' : closed && quorumMet && released && allIn ? 'current' : 'todo',
     },
     {
       title: '결과 공표',
@@ -86,24 +143,31 @@ export function TallyPage({ id }: TallyPage.Props) {
       state: published ? 'done' : tallied ? 'current' : 'todo',
     },
   ];
-  const current = steps.find((s) => s.state === 'current');
+  const current = ended ? undefined : steps.find((s) => s.state === 'current');
+  const contests = status?.contests ?? [];
 
   return (
     <>
       <AdminHeader
         eyebrow={`${status?.title ?? '선거'} · 개표`}
         title={
-          published
-            ? '결과를 공표했어요'
-            : tallied
-              ? '결과를 공표할 수 있어요'
-              : closed && allIn
-                ? '집계할 수 있어요'
+          ended
+            ? ended.title.replace('투표예요', '선거예요')
+            : published
+              ? '결과를 공표했어요'
+              : tallied
+                ? '결과를 공표할 수 있어요'
                 : !status
                   ? '개표'
-                  : closed
-                    ? `개표 위원 ${trustees.length - submitted}명이 더 필요해요`
-                    : '아직 투표 중이에요'
+                  : !closed
+                    ? '아직 투표 중이에요'
+                    : !quorumMet
+                      ? '개표 기준에 못 미쳤어요'
+                      : !released
+                        ? '개표 기준을 확인해 주세요'
+                        : allIn
+                          ? '집계할 수 있어요'
+                          : `개표 위원 ${trustees.length - submitted}명이 더 필요해요`
         }
         actions={
           <Link
@@ -117,9 +181,43 @@ export function TallyPage({ id }: TallyPage.Props) {
       />
       {statusQuery.isError && <Notice tone="negative">{errorMessage(statusQuery.error)}</Notice>}
       {action.isError && <Notice tone="negative">{errorMessage(action.error)}</Notice>}
+      {release.isError && <Notice tone="negative">{errorMessage(release.error)}</Notice>}
+      {ended && (
+        <Notice tone="warning">
+          {ended.lead}
+          {status?.endedReason ? ` 사유: ${status.endedReason}` : ''}
+        </Notice>
+      )}
+      {!ended && closed && !tallied && !quorumMet && (
+        <Notice tone="warning">
+          개표 기준에 못 미쳐서 표를 열 수 없어요. 진행 현황에서 투표 기간을 연장하거나 미개표로
+          종결해 주세요.
+        </Notice>
+      )}
 
       <div className="flex flex-wrap items-start gap-6 max-[760px]:gap-4">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-5 max-[760px]:gap-4">
+          {milestones.length > 0 && pct !== null && (
+            <Card tone="admin" as="section" className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <SectionTitle>투표율</SectionTitle>
+                <span className="text-sm font-bold">{formatPct(pct)}</span>
+              </div>
+              <ProgressBar
+                value={pct}
+                threshold={quorum ?? undefined}
+                marks={milestones.map((m) => m.percent)}
+                label="투표율"
+              />
+              <MilestoneList milestones={milestones} />
+              <span className="text-ink-2 text-[13px] leading-[18px]">
+                마일스톤은 투표율이 어디까지 왔는지 보여 주는 표시예요. 개표할 수 있는지는
+                {quorum === null
+                  ? ' 따지지 않아요. 이 선거에는 개표 기준이 없어요.'
+                  : ` 개표 기준 ${formatPct(quorum)}으로만 정해요.`}
+              </span>
+            </Card>
+          )}
           <Card tone="admin" as="section">
             <ol className="m-0 flex list-none flex-col p-0">
               {steps.map((s, i) => (
@@ -154,9 +252,19 @@ export function TallyPage({ id }: TallyPage.Props) {
               ))}
             </ol>
             <div className="mt-5 flex flex-wrap gap-2.5">
+              {needsRelease && !released && !ended && (
+                <Button
+                  size="sm"
+                  disabled={!closed || !quorumMet || release.isPending}
+                  onClick={() => release.mutate()}
+                >
+                  {release.isPending ? '확인하는 중이에요' : '개표 기준 확인'}
+                </Button>
+              )}
               <Button
                 size="sm"
-                disabled={current?.title !== '집계' || action.isPending}
+                variant={current?.title === '집계' ? 'primary' : 'secondary'}
+                disabled={current?.title !== '집계' || action.isPending || !can.tally}
                 onClick={() => action.mutate('tally')}
               >
                 {action.verifying ? '집계하는 중' : '집계하기'}
@@ -164,10 +272,8 @@ export function TallyPage({ id }: TallyPage.Props) {
               <Button
                 size="sm"
                 variant={current?.title === '결과 공표' ? 'primary' : 'secondary'}
-                disabled={current?.title !== '결과 공표' || action.isPending}
-                onClick={() => {
-                  if (window.confirm('결과를 공표할까요?')) action.mutate('publish');
-                }}
+                disabled={current?.title !== '결과 공표' || action.isPending || !can.publish}
+                onClick={() => setAsking('publish')}
               >
                 결과 공표
               </Button>
@@ -178,10 +284,142 @@ export function TallyPage({ id }: TallyPage.Props) {
             <TieBreakCard id={id} election={info.election} published={published} />
           )}
 
+          {tallied && can.tally && (
+            <Card tone="admin" as="section" className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SectionTitle>개표 결과</SectionTitle>
+                <Pill tone={published ? 'positive' : 'warning'}>
+                  {published ? '공표함' : '아직 공표 전'}
+                </Pill>
+              </div>
+              {stored.isPending && <Skeleton className="h-5 w-3/5" />}
+              {stored.isError && <Notice tone="negative">{errorMessage(stored.error)}</Notice>}
+              {stored.data?.counts?.map((row, k) => {
+                const contest = contests[k];
+                const labels = contest?.options.map((o) => o.label) ?? [];
+                const decision = decisions[k] ? decisionView(decisions[k], labels) : null;
+                return (
+                  <div
+                    key={k}
+                    className="border-line flex flex-col gap-2.5 border-b pb-4 last:border-b-0 last:pb-0"
+                  >
+                    <span className="text-ink-2 text-[13px] font-semibold break-words">
+                      {contest?.title ?? `${k + 1}번 문항`}
+                    </span>
+                    {decision && (
+                      <div className="flex flex-col gap-1">
+                        <span
+                          className={cn(
+                            'text-xl font-bold tracking-[-0.3px] break-words',
+                            decision.tone === 'positive' && 'text-positive',
+                            decision.tone === 'warning' && 'text-warning',
+                          )}
+                        >
+                          {decision.verdict}
+                        </span>
+                        <span className="text-ink-2 text-[13px] leading-[18px]">
+                          {decision.detail}
+                        </span>
+                      </div>
+                    )}
+                    {contest?.type === 'RANKED' ? (
+                      <span className="text-ink-2 text-[13px] leading-[18px]">
+                        순위 선택 문항이에요. 단계별 득표와 탈락은 위의 순위 선택 결과에서 볼 수
+                        있어요.
+                      </span>
+                    ) : (
+                      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                        {row.map((n, i) => (
+                          <li key={i} className="flex justify-between gap-3 text-[15px]">
+                            <span className="min-w-0 break-words">{labels[i] ?? `${i + 1}번`}</span>
+                            <span className="font-semibold tabular-nums">{formatNumber(n)}표</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+              {!published && (
+                <span className="text-ink-2 text-[13px] leading-[18px]">
+                  공표하기 전에는 개표할 수 있는 관리자에게만 보여요.
+                </span>
+              )}
+            </Card>
+          )}
+
+          {openBallot && tallied && can.viewBallots && (
+            <Card tone="admin" as="section" className="flex flex-col gap-3">
+              <SectionTitle>사람별 선택</SectionTitle>
+              <p className="text-ink-2 m-0 text-[13px] leading-[18px]">
+                기명투표라서 누가 무엇을 골랐는지 볼 수 있어요. 볼 때마다 감사 기록에 남고, 선거
+                시행세칙이 정한 일에만 써 주세요.
+              </p>
+              {openBallots.isError && (
+                <Notice tone="negative">{errorMessage(openBallots.error)}</Notice>
+              )}
+              {!openBallots.data && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="self-start"
+                  disabled={openBallots.isPending}
+                  onClick={() => setAsking('ballots')}
+                >
+                  {openBallots.isPending ? '불러오는 중이에요' : '사람별 선택 보기'}
+                </Button>
+              )}
+              {openBallots.data && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="self-start"
+                    onClick={() => setFullIds((v) => !v)}
+                  >
+                    {fullIds ? '학번 가리기' : '학번 전체 보기'}
+                  </Button>
+                  {openBallots.data.ballots.length === 0 ? (
+                    <span className="text-ink-2 text-sm">낸 표가 없어요.</span>
+                  ) : (
+                    <AdminTable
+                      head={['학번', '이름', ...openBallots.data.contests.map((c) => c.title)]}
+                      minWidth={480}
+                    >
+                      {openBallots.data.ballots.map((b) => (
+                        <tr key={b.studentId}>
+                          <Td header className="whitespace-nowrap tabular-nums">
+                            {fullIds ? b.studentId : maskStudentId(b.studentId)}
+                          </Td>
+                          <Td className="break-words">
+                            {b.name}
+                            {b.excluded && (
+                              <Pill tone="warning" className="ml-2">
+                                제외됨
+                              </Pill>
+                            )}
+                          </Td>
+                          {b.choices.map((c, k) => (
+                            <Td key={k} className="break-words">
+                              {openBallots.data.contests[k]?.options[c]?.label ?? '—'}
+                            </Td>
+                          ))}
+                        </tr>
+                      ))}
+                    </AdminTable>
+                  )}
+                </>
+              )}
+            </Card>
+          )}
+
           <Card tone="admin" as="section" className="flex flex-col gap-4">
             <SectionTitle>오차</SectionTitle>
             <div className="grid grid-cols-3 gap-3 max-[520px]:grid-cols-1">
-              <StatTile label="발급 / 제출" value={`${count(issued)} / ${count(ballots)}`} />
+              <StatTile
+                label={openBallot ? '투표한 사람 / 표' : '발급 / 제출'}
+                value={`${count(issued)} / ${count(ballots)}`}
+              />
               <StatTile
                 label={`오차율${errorLimit !== null ? ` (한도 ${formatPct(errorLimit)})` : ''}`}
                 value={errorPct !== null ? formatPct(errorPct) : '—'}
@@ -211,59 +449,92 @@ export function TallyPage({ id }: TallyPage.Props) {
         </div>
 
         <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-5 max-[760px]:gap-4">
-          <Card tone="admin" as="section" className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-3">
-              <SectionTitle>개표 위원</SectionTitle>
-              <span className="text-ink-2 text-sm font-semibold">
-                {submitted} / {trustees.length}
+          {openBallot ? (
+            <Card tone="admin" as="section" className="flex flex-col gap-2">
+              <SectionTitle>기명투표</SectionTitle>
+              <span className="text-ink-2 text-sm leading-[21px]">
+                표를 암호화하지 않아서 개표 위원의 복호화 없이 바로 셀 수 있어요.
               </span>
-            </div>
-            <div
-              role="img"
-              aria-label={`부분 복호화 ${trustees.length}개 중 ${submitted}개 제출됨`}
-              className="flex gap-1.5"
-            >
-              {trustees.map((t) => (
-                <span
-                  key={t.userId}
-                  className={cn(
-                    'h-2 flex-1 rounded-full',
-                    t.decryptionSubmitted ? 'bg-accent' : 'bg-line-strong',
-                  )}
-                />
-              ))}
-            </div>
-            {trustees.map((t) => (
-              <div key={t.userId} className="flex items-center gap-3">
-                <span className="bg-accent-soft text-accent-strong flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold">
-                  {t.index + 1}
+            </Card>
+          ) : (
+            <>
+              <Card tone="admin" as="section" className="flex flex-col gap-4">
+                <div className="flex items-center justify-between gap-3">
+                  <SectionTitle>개표 위원</SectionTitle>
+                  <span className="text-ink-2 text-sm font-semibold">
+                    {submitted} / {trustees.length}
+                  </span>
+                </div>
+                <div
+                  role="img"
+                  aria-label={`부분 복호화 ${trustees.length}개 중 ${submitted}개 제출됨`}
+                  className="flex gap-1.5"
+                >
+                  {trustees.map((t) => (
+                    <span
+                      key={t.userId}
+                      className={cn(
+                        'h-2 flex-1 rounded-full',
+                        t.decryptionSubmitted ? 'bg-accent' : 'bg-line-strong',
+                      )}
+                    />
+                  ))}
+                </div>
+                {trustees.map((t) => (
+                  <div key={t.userId} className="flex items-center gap-3">
+                    <span className="bg-accent-soft text-accent-strong flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold">
+                      {t.index + 1}
+                    </span>
+                    <span className="min-w-0 flex-1 text-[15px] font-semibold break-words">
+                      {t.name}
+                    </span>
+                    <Pill tone={t.decryptionSubmitted ? 'positive' : 'neutral'}>
+                      {t.decryptionSubmitted ? '제출함' : '기다리는 중'}
+                    </Pill>
+                  </div>
+                ))}
+              </Card>
+              <Card tone="admin" as="section" className="flex flex-col gap-3">
+                {info?.me.trustee && (
+                  <Link
+                    to="/elections/$id/trustee"
+                    params={{ id }}
+                    className={buttonClass({ size: 'sm', block: true })}
+                  >
+                    내 부분 복호화 제출하기
+                  </Link>
+                )}
+                <span className="text-ink-2 text-[13px] leading-[18px]">
+                  위원은 각자 개표 위원 화면에서 맡겨 둔 비밀키를 열어 제출해요. 한 명이라도 키를
+                  잃으면 개표할 수 없어요.
                 </span>
-                <span className="min-w-0 flex-1 text-[15px] font-semibold break-words">
-                  {t.name}
-                </span>
-                <Pill tone={t.decryptionSubmitted ? 'positive' : 'neutral'}>
-                  {t.decryptionSubmitted ? '제출함' : '기다리는 중'}
-                </Pill>
-              </div>
-            ))}
-          </Card>
-          <Card tone="admin" as="section" className="flex flex-col gap-3">
-            {info?.me.trustee && (
-              <Link
-                to="/elections/$id/trustee"
-                params={{ id }}
-                className={buttonClass({ size: 'sm', block: true })}
-              >
-                내 부분 복호화 제출하기
-              </Link>
-            )}
-            <span className="text-ink-2 text-[13px] leading-[18px]">
-              위원은 각자 개표 위원 화면에서 맡겨 둔 비밀키를 열어 제출해요. 한 명이라도 키를 잃으면
-              개표할 수 없어요.
-            </span>
-          </Card>
+              </Card>
+            </>
+          )}
         </aside>
       </div>
+      <ConfirmDialog
+        open={asking === 'publish'}
+        title="결과를 공표할까요?"
+        description="공표하면 누구나 결과를 볼 수 있고, 되돌리려면 무효 처리를 해야 해요."
+        confirmLabel="공표하기"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          setAsking(null);
+          action.mutate('publish');
+        }}
+      />
+      <ConfirmDialog
+        open={asking === 'ballots'}
+        title="사람별 선택을 볼까요?"
+        description="누가 무엇을 골랐는지 화면에 나와요. 본 사실은 감사 기록에 남아요."
+        confirmLabel="보기"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => {
+          setAsking(null);
+          openBallots.mutate();
+        }}
+      />
     </>
   );
 }

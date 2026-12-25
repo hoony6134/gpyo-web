@@ -1,29 +1,44 @@
 import { useState } from 'react';
 
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 
 import {
   AdminHeader,
   Button,
   Card,
+  ConfirmDialog,
   Notice,
+  PageSkeleton,
   Pill,
   ProgressBar,
   SectionTitle,
   TextArea,
+  TextField,
   buttonClass,
+  toast,
 } from '@/common/components';
 import { errorMessage } from '@/common/lib';
 import { cn, formatDateTime, formatNumber, formatPct } from '@/common/utils';
 import {
-  type ElectionAction,
+  type ElectionCan,
   useAdminStatus,
+  titleMatches,
   useAssignTrustees,
+  useDeleteDraft,
   useElectionAction,
 } from '@/features/admin/viewmodels';
-import { type ElectionStatus, phaseOf, quorumPctOf, statusBadge } from '@/features/election';
+import {
+  type ElectionStatus,
+  MilestoneList,
+  endedNotice,
+  milestoneProgress,
+  milestonesOf,
+  phaseOf,
+  quorumPctOf,
+  statusBadge,
+} from '@/features/election';
 
-import { StatTile } from '../components';
+import { LifecyclePanel, StatTile } from '../components';
 
 const headline: Record<string, string> = {
   DRAFT: '위원을 지정하고 확정해 주세요',
@@ -32,15 +47,23 @@ const headline: Record<string, string> = {
   CLOSED: '개표를 시작할 수 있어요',
   TALLIED: '결과를 공표할 수 있어요',
   PUBLISHED: '결과가 공표됐어요',
+  CLOSED_UNOPENED: '개표하지 않고 끝난 선거예요',
+  CANCELLED: '취소된 선거예요',
+  INVALIDATED: '무효로 처리된 선거예요',
 };
 
 const count = (n: number | null | undefined) => (n == null ? '—' : formatNumber(n));
 
-export function MonitorPage({ id, userId }: MonitorPage.Props) {
+export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
   const statusQuery = useAdminStatus(id);
   const action = useElectionAction(id);
   const assign = useAssignTrustees(id);
   const [studentIds, setStudentIds] = useState('');
+  const [freezing, setFreezing] = useState(false);
+  const navigate = useNavigate();
+  const discard = useDeleteDraft(id);
+  const [discarding, setDiscarding] = useState(false);
+  const [typedTitle, setTypedTitle] = useState('');
   const status = statusQuery.data;
 
   if (!status)
@@ -53,7 +76,7 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
               {errorMessage(statusQuery.error)}
             </span>
           ) : (
-            <span className="text-ink-2 text-sm">불러오는 중이에요.</span>
+            <PageSkeleton />
           )}
         </Card>
       </>
@@ -70,17 +93,31 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
     issued !== null && ballots !== null && issued > 0
       ? (Math.abs(issued - ballots) / issued) * 100
       : null;
-  const keysReady = trustees.length > 0 && trustees.every((t) => t.keySubmitted);
+  // 기명투표는 표를 암호화하지 않으므로 개표 위원이 없다
+  const openBallot = status.ballotType === 'OPEN';
+  const keysReady = openBallot || (trustees.length > 0 && trustees.every((t) => t.keySubmitted));
   const iAmTrustee = trustees.some((t) => t.userId === userId);
-  const run = (a: ElectionAction, question: string) => {
-    if (window.confirm(question)) action.mutate(a);
+  const extensions = status.extensions ?? [];
+  const ended = endedNotice(state);
+  const milestones =
+    issued !== null && electorate
+      ? milestoneProgress(milestonesOf(status.rules), electorate, issued)
+      : [];
+  const closeDiscard = () => {
+    setDiscarding(false);
+    setTypedTitle('');
   };
 
   return (
     <>
       <AdminHeader
         eyebrow={`${status.title} · ${formatDateTime(status.opensAt)} – ${formatDateTime(status.closesAt)}`}
-        title={headline[state] ?? badge.label}
+        title={
+          // 마감했지만 개표 기준에 못 미쳤으면 개표가 아니라 연장이나 미개표 종결이 다음 일이다
+          state === 'CLOSED' && status.quorumMet === false
+            ? '개표 기준에 못 미쳤어요'
+            : (headline[state] ?? badge.label)
+        }
         actions={
           <>
             <Pill tone={badge.tone}>{badge.label}</Pill>
@@ -98,7 +135,25 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
       />
       {statusQuery.isError && <Notice tone="negative">{errorMessage(statusQuery.error)}</Notice>}
       {action.isError && <Notice tone="negative">{errorMessage(action.error)}</Notice>}
-      {!draft && status.boxStatus === null && (
+      {ended && (
+        <Notice tone="warning">
+          {ended.lead}
+          {status.endedReason ? ` 사유: ${status.endedReason}` : ''}
+        </Notice>
+      )}
+      {status.electorateEmpty && (
+        <Notice tone="warning">
+          선거인 명부가 비어 있어요. 명부를 다시 채우기 전에는 시작 시각이 지나도 투표가 열리지
+          않아요.
+        </Notice>
+      )}
+      {extensions.length > 0 && (
+        <Notice tone="accent">
+          투표 기간을 {extensions.length}번 연장했어요. 처음 정한 종료 시각은{' '}
+          {formatDateTime(extensions[0].previousClosesAt)}이었어요.
+        </Notice>
+      )}
+      {!draft && !openBallot && status.frozenAt !== null && status.boxStatus === null && (
         <Notice tone="warning">
           투표함에서 표 수를 읽지 못했어요. 잠시 뒤 다시 확인해 주세요.
         </Notice>
@@ -123,7 +178,7 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
             <div className="flex flex-col gap-2.5">
               <div className="flex justify-between gap-3 text-sm">
                 <span className="font-semibold">
-                  투표권 발급{' '}
+                  {openBallot ? '투표한 사람' : '투표권 발급'}{' '}
                   <span className="text-ink-2 font-medium">
                     {count(issued)} / {count(electorate)}
                   </span>
@@ -140,7 +195,13 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
                   </span>
                 )}
               </div>
-              <ProgressBar value={pct ?? 0} threshold={quorum ?? undefined} label="투표율" />
+              <ProgressBar
+                value={pct ?? 0}
+                threshold={quorum ?? undefined}
+                marks={milestones.map((m) => m.percent)}
+                label="투표율"
+              />
+              <MilestoneList milestones={milestones} className="mt-1" />
             </div>
           )}
           <div className="grid grid-cols-3 gap-3 max-[520px]:grid-cols-1">
@@ -148,12 +209,22 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
               label="선거인"
               value={electorate === null ? '확정하면 정해져요' : `${formatNumber(electorate)}명`}
             />
-            <StatTile label="발급 / 제출" value={`${count(issued)} / ${count(ballots)}`} />
+            <StatTile
+              label={openBallot ? '투표한 사람 / 표' : '발급 / 제출'}
+              value={`${count(issued)} / ${count(ballots)}`}
+            />
             <StatTile label="오차" value={errorPct !== null ? formatPct(errorPct) : '—'} />
           </div>
           <span className="text-ink-2 text-[13px] leading-[18px]">
-            발급은 투표권을 받은 사람 수, 제출은 투표함에 들어온 기록 수예요.
+            {openBallot
+              ? '기명투표라서 표를 낸 사람 수와 표 수를 그대로 세요.'
+              : '발급은 투표권을 받은 사람 수, 제출은 투표함에 들어온 기록 수예요.'}
           </span>
+          {status.excluded ? (
+            <span className="text-ink-2 text-[13px] leading-[18px]">
+              확정한 뒤에 제외한 선거인이 {formatNumber(status.excluded)}명 있어요.
+            </span>
+          ) : null}
           {(phase === 'counting' || phase === 'published') && (
             <Link
               to="/admin/elections/$id/tally"
@@ -166,7 +237,51 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
         </Card>
 
         <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-5 max-[760px]:gap-4">
-          <Card tone="admin" as="section" className="flex flex-col gap-4">
+          {draft && (can.edit || can.cancel) && (
+            <Card tone="admin" as="section" className="flex flex-col gap-3">
+              <SectionTitle>초안</SectionTitle>
+              <span className="text-ink-2 text-sm leading-[21px]">
+                확정하기 전에는 언제든 설정을 고치거나 초안을 파기할 수 있어요. 개표 위원이 공개키를
+                냈는지와는 상관없어요.
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {can.edit && (
+                  <Link
+                    to="/admin/elections/$id/edit"
+                    params={{ id }}
+                    className={buttonClass({ variant: 'secondary', size: 'sm' })}
+                  >
+                    초안 고치기
+                  </Link>
+                )}
+                {can.cancel && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={discard.isPending}
+                    onClick={() => setDiscarding(true)}
+                  >
+                    {discard.isPending ? '파기하는 중이에요' : '초안 파기'}
+                  </Button>
+                )}
+              </div>
+              {discard.isError && <Notice tone="negative">{errorMessage(discard.error)}</Notice>}
+            </Card>
+          )}
+          {openBallot && (
+            <Card tone="admin" as="section" className="flex flex-col gap-2">
+              <SectionTitle>기명투표</SectionTitle>
+              <span className="text-ink-2 text-sm leading-[21px]">
+                누가 무엇을 골랐는지 기록되는 투표예요. 표를 암호화하지 않아서 개표 위원을 지정하지
+                않아요.
+              </span>
+            </Card>
+          )}
+          <Card
+            tone="admin"
+            as="section"
+            className={cn('flex flex-col gap-4', openBallot && 'hidden')}
+          >
             <div className="flex items-center justify-between gap-3">
               <SectionTitle>개표 위원</SectionTitle>
               <span className="text-ink-2 text-sm font-semibold">
@@ -207,9 +322,16 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
                   {assign.isPending ? '찾는 중' : trustees.length ? '위원 다시 지정' : '위원 지정'}
                 </Button>
                 {assign.isError && <Notice tone="negative">{errorMessage(assign.error)}</Notice>}
+                {assign.isSuccess && assign.data.resubmit.length > 0 && (
+                  <Notice tone="warning">
+                    위원 번호가 바뀌어서 공개키를 다시 내야 하는 사람이 있어요:{' '}
+                    {assign.data.resubmit.join(', ')}
+                  </Notice>
+                )}
                 <span className="text-ink-2 text-[13px] leading-[18px]">
                   적은 순서가 위원 번호예요. 한 번 이상 로그인한 사람만 지정할 수 있어요. 다시
-                  지정하면 이미 낸 공개키는 지워져요.
+                  지정해도 번호가 그대로인 위원이 낸 공개키는 남아요. 번호가 바뀐 위원과 새로 들어온
+                  위원은 공개키를 내야 해요.
                 </span>
               </>
             )}
@@ -226,45 +348,32 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
 
           <Card tone="admin" as="section" className="flex flex-col gap-3">
             <SectionTitle>다음 단계</SectionTitle>
-            {draft && (
+            {draft && can.freeze && (
               <>
                 <Button
                   size="sm"
                   disabled={!keysReady || action.isPending}
-                  onClick={() =>
-                    run('freeze', '확정하면 설정과 명부를 바꿀 수 없어요. 확정할까요?')
-                  }
+                  onClick={() => setFreezing(true)}
                 >
                   {action.isPending ? '확정하는 중' : '설정과 명부 확정'}
                 </Button>
                 <span className="text-ink-2 text-[13px] leading-[18px]">
                   {keysReady
-                    ? '확정하면 명부를 고정하고 투표함에 선거를 등록해요.'
+                    ? openBallot
+                      ? '확정하면 설정과 명부를 고정해요.'
+                      : '확정하면 명부를 고정하고 투표함에 선거를 등록해요.'
                     : '위원 전원이 공개키를 내야 확정할 수 있어요.'}
                 </span>
               </>
             )}
-            {phase === 'open' &&
-              (status.rules.allowEarlyClose ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={action.isPending}
-                    onClick={() => run('close', '지금 투표를 끝낼까요? 되돌릴 수 없어요.')}
-                  >
-                    조기 종료
-                  </Button>
-                  <span className="text-ink-2 text-[13px] leading-[18px]">
-                    {formatDateTime(status.closesAt)}에 자동으로 끝나요.
-                  </span>
-                </>
-              ) : (
-                <span className="text-ink-2 text-sm">
-                  {formatDateTime(status.closesAt)}에 자동으로 끝나요. 조기 종료는 허용하지 않은
-                  선거예요.
-                </span>
-              ))}
+            {draft && !can.freeze && (
+              <span className="text-ink-2 text-sm">확정은 선거 관리자가 해요.</span>
+            )}
+            {phase === 'open' && (
+              <span className="text-ink-2 text-sm">
+                {formatDateTime(status.closesAt)}에 자동으로 끝나요.
+              </span>
+            )}
             {state === 'FROZEN' && (
               <span className="text-ink-2 text-sm">
                 {formatDateTime(status.opensAt)}에 자동으로 시작돼요.
@@ -273,13 +382,58 @@ export function MonitorPage({ id, userId }: MonitorPage.Props) {
             {(phase === 'counting' || phase === 'published') && (
               <span className="text-ink-2 text-sm">개표 화면에서 이어서 진행해요.</span>
             )}
+            {phase === 'ended' && (
+              <span className="text-ink-2 text-sm">끝난 선거예요. 더 할 일이 없어요.</span>
+            )}
           </Card>
+          <LifecyclePanel id={id} status={status} can={can} />
         </div>
       </div>
+      <ConfirmDialog
+        open={freezing}
+        title="설정과 명부를 확정할까요?"
+        description="확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요."
+        confirmLabel="확정하기"
+        onCancel={() => setFreezing(false)}
+        onConfirm={() => {
+          setFreezing(false);
+          action.mutate('freeze');
+        }}
+      />
+      <ConfirmDialog
+        open={discarding}
+        tone="danger"
+        title="이 초안을 파기할까요?"
+        description="문항과 설정, 지정한 개표 위원과 위원이 낸 공개키가 모두 지워지고 되살릴 수 없어요. 명단은 그대로 남아요."
+        confirmLabel="초안 파기"
+        confirmDisabled={!titleMatches(typedTitle, status.title)}
+        onCancel={closeDiscard}
+        onConfirm={() => {
+          closeDiscard();
+          discard.mutate(undefined, {
+            onSuccess: () => {
+              toast('초안을 파기했어요.');
+              void navigate({ to: '/admin/elections' });
+            },
+          });
+        }}
+      >
+        <label className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold break-words">
+            계속하려면 선거 제목 “{status.title}”을 그대로 적어 주세요.
+          </span>
+          <TextField
+            aria-label="파기할 선거 제목"
+            autoComplete="off"
+            value={typedTitle}
+            onChange={(e) => setTypedTitle(e.target.value)}
+          />
+        </label>
+      </ConfirmDialog>
     </>
   );
 }
 
 export namespace MonitorPage {
-  export type Props = { id: string; userId: string };
+  export type Props = { id: string; userId: string; can: ElectionCan };
 }
