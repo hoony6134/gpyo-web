@@ -4,7 +4,7 @@ import { Link, type LinkProps } from '@tanstack/react-router';
 
 import { cn } from '@/common/utils';
 
-import { ChevronLeft, Spinner } from '../../ui';
+import { ChevronLeft, PageSkeleton, Spinner } from '../../ui';
 
 /**
  * 투표자 화면의 틀. 폭은 480 까지만 넓어지고 가운데에 놓인다. 넓은 화면에서는 바깥을 한 단계 어둡게 깔고 본문을 둥근 판으로 띄운다(그림자 없음).
@@ -75,6 +75,8 @@ export function PageLead({ className, children }: { className?: string; children
 
 /** 불러오는 중·오류·빈 상태를 화면 가운데에 보여 준다. */
 export function CenterState({ title, description, action, loading }: CenterState.Props) {
+  // 설명 없이 불러오는 중이면 화면 뼈대를 보여 준다. 설명이 있으면(로그인 처리 등) 돌림 표시를 쓴다.
+  if (loading && !title && !description && !action) return <PageSkeleton />;
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
       {loading && <Spinner />}

@@ -22,12 +22,13 @@
     "@tanstack/router-plugin": "^1.132.0",
     "clsx": "^2.1.1",
     "dayjs": "^1.11.20",
+    "framer-motion": "^15.0.3",
+    "gpyo-crypto": "github:hoony6134/gpyo-crypto#fed91aafa81ee6fb2efa4dcfd345a423075702cf",
+    "pretendard": "^1.3.9",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwind-merge": "^3.5.0",
-    "tailwindcss": "^4.1.18",
-    "gpyo-crypto": "github:hoony6134/gpyo-crypto#fed91aafa81ee6fb2efa4dcfd345a423075702cf",
-    "pretendard": "^1.3.9"
+    "tailwindcss": "^4.1.18"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -8,6 +8,7 @@ export * from './notice';
 export * from './pill';
 export * from './progress-bar';
 export * from './segmented-control';
+export * from './skeleton';
 export * from './switch';
 export * from './text-field';
 export * from './toast';

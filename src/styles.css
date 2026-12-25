@@ -8,12 +8,13 @@
 
   --color-bg: #f2f4f7;
   --color-surface: #ffffff;
-  --color-backdrop: #e4e8ee;
+  --color-backdrop: #d3d9e2;
+  --color-skeleton: #e1e6ed;
   --color-ink: #171a1f;
   --color-ink-soft: #2b3340;
   --color-ink-muted: #4a5260;
   --color-ink-2: #5a6270;
-  --color-ink-3: #8a94a3;
+  --color-ink-3: #636c7a;
 
   --color-accent: #2457e6;
   --color-accent-strong: #1b45bd;
@@ -36,7 +37,7 @@
 
   --color-line: #eef1f5;
   --color-line-strong: #e3e7ec;
-  --color-chip: #eef1f5;
+  --color-chip: #e4e8ee;
   --color-track: #e9ecf1;
   --color-track-quorum: #c5cedd;
   --color-knob: #aeb6c2;
