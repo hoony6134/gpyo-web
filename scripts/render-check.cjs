@@ -3754,7 +3754,7 @@ async function fakeBackends() {
     await matrix.click();
     await page.getByRole('table', { name: '역할별로 할 수 있는 일' }).waitFor();
     const marks = await page.getByLabel('할 수 있어요').count();
-    if (marks !== 34) problems.push(`[access ${label}] 역할 비교표의 표시 수가 달라요: ${marks}`);
+    if (marks !== 42) problems.push(`[access ${label}] 역할 비교표의 표시 수가 달라요: ${marks}`);
     await shot(page, `admin-${label}-07x-access-roles`);
     await matrix.click();
     {
