@@ -7,6 +7,8 @@ export * from './milestones-editor';
 export * from './quota-request-panel';
 export * from './ranked-settings';
 export * from './tie-break-card';
+export * from './visibility-card';
+export * from './visibility-field';
 export * from './setting-row';
 export * from './roster-manage';
 export * from './template-picker';

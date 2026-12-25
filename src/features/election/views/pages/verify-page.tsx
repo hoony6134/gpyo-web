@@ -16,6 +16,7 @@ import { env, errorMessage } from '@/common/lib';
 import { cn, formatReceipt, normalizeReceipt } from '@/common/utils';
 import {
   type ElectionSummary,
+  boardRecordNote,
   localReceiptOf,
   isOpenBallot,
   phaseOf,
@@ -23,6 +24,7 @@ import {
   useElection,
   useElections,
   useReceiptLookup,
+  visibilityOf,
 } from '@/features/election/viewmodels';
 
 import { BoardCheckPanel } from '../components';
@@ -170,7 +172,11 @@ function VerifyElection({
       <h2 className="m-0 mt-7 mb-1 text-[17px] font-bold">이 선거의 공개 검증</h2>
       <div className="mt-3">
         {detail ? (
-          <BoardCheckPanel election={detail.election} boxUrl={detail.boxUrl} />
+          <BoardCheckPanel
+            election={detail.election}
+            boxUrl={detail.boxUrl}
+            note={boardRecordNote(visibilityOf(detail))}
+          />
         ) : (
           <CenterState loading />
         )}

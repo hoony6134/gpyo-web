@@ -53,6 +53,7 @@ import {
   MilestonesEditor,
   RankedSettings,
   SettingRow,
+  VisibilityField,
 } from '../components';
 
 /**
@@ -519,9 +520,27 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                 onChange={(v) => set('showQuorumProgress', v)}
               />
             </SettingRow>
+            <div className="border-line flex flex-col gap-3 border-b py-5">
+              <div className="flex flex-col gap-[5px]">
+                <span className="text-[15px] font-semibold">공개 범위</span>
+                <span className="text-ink-2 text-[13px] leading-[18px]">
+                  이 선거의 공고, 투표율, 결과를 누가 볼 수 있는지 골라요. 투표는 무엇을 고르든
+                  선거인만 할 수 있어요. 확정한 뒤에도 바꿀 수 있어요.
+                </span>
+              </div>
+              <VisibilityField
+                value={form.visibility}
+                onChange={(v) => set('visibility', v)}
+                openElectorate={openElectorate}
+              />
+            </div>
             <SettingRow
               title="투표율 페이지"
-              description="누가 볼 수 있는지 골라요. 득표와 명단은 나오지 않아요."
+              description={
+                form.visibility === 'PUBLIC'
+                  ? '누가 볼 수 있는지 골라요. 득표와 명단은 나오지 않아요.'
+                  : '누가 볼 수 있는지 골라요. 득표와 명단은 나오지 않아요. 공개 범위를 좁힌 선거라서, 전체 공개를 골라도 그 범위 안의 사람만 볼 수 있어요.'
+              }
             >
               <ChipSelect
                 aria-label="투표율 갱신 주기"
@@ -547,7 +566,11 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             </SettingRow>
             <SettingRow
               title="증명 공개"
-              description="표의 증명과 위원의 복호화 증명을 게시판에 실어, 누구나 결과를 다시 계산할 수 있어요."
+              description={
+                form.visibility === 'PUBLIC'
+                  ? '표의 증명과 위원의 복호화 증명을 게시판에 실어, 누구나 결과를 다시 계산할 수 있어요.'
+                  : '표의 증명과 위원의 복호화 증명을 게시판에 실어, 공개 기록을 가진 사람은 결과를 다시 계산할 수 있어요.'
+              }
             >
               <Pill tone="accent">항상 켜짐</Pill>
             </SettingRow>

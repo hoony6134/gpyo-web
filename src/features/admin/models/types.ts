@@ -3,6 +3,7 @@ import { type Material } from '@/common/utils';
 import {
   type BallotType,
   type ClosingNotice,
+  type ElectionVisibility,
   type ElectorateMode,
   type Extension,
   type KeyModeInfo,
@@ -11,7 +12,7 @@ import {
 
 import { type ApprovalRules } from './lifecycle';
 
-export type { BallotType, ElectorateMode, Extension, Material, WinRuleKind };
+export type { BallotType, ElectionVisibility, ElectorateMode, Extension, Material, WinRuleKind };
 
 /** 당선·가결 기준. subject 는 찬반 문항이 안건(가결·부결)인지 후보(당선·낙선)인지 */
 export type WinRule = { kind: WinRuleKind; subject?: 'MOTION' | 'CANDIDATE' };
@@ -185,6 +186,8 @@ export type CreateElectionInput = {
   turnoutVisibility: TurnoutVisibility;
   /** 0 = 실시간, -1 = 마감 후에만 */
   turnoutRefreshMin: number;
+  /** 공개 범위. 보내지 않으면 PUBLIC(주소를 아는 누구나) */
+  visibility?: ElectionVisibility;
   ballotType: BallotType;
   approvalRules: ApprovalRules;
   /** 개표 위원 키의 방식(비밀투표만). 보내지 않으면 전원 방식 */
@@ -285,6 +288,8 @@ export type AdminStatus = {
   boxStatus: string | null;
   trustees: TrusteeStatus[];
   // 아래는 옛 서버가 주지 않는다
+  /** 공개 범위. 없으면 PUBLIC */
+  visibility?: ElectionVisibility;
   ballotType?: BallotType;
   electorateMode?: ElectorateMode;
   electorateTotal?: number | null;

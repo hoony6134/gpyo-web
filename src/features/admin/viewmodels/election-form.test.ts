@@ -45,6 +45,30 @@ describe('선거 설정', () => {
     }
   });
 
+  it('공개 범위의 기본값은 지금까지처럼 "주소를 아는 누구나"이고, 고른 값을 그대로 서버에 보낸다', () => {
+    expect(defaultElectionForm().visibility).toBe('PUBLIC');
+    expect(toCreateInput(filled()).visibility).toBe('PUBLIC');
+    for (const visibility of ['PUBLIC', 'MEMBERS', 'ELECTORATE'] as const)
+      expect(toCreateInput({ ...filled(), visibility }).visibility).toBe(visibility);
+  });
+
+  it('초안을 다시 열면 저장한 공개 범위가 그대로다. 옛 서버가 값을 주지 않으면 누구나 보는 선거로 읽는다', () => {
+    const input = toCreateInput({ ...filled(), visibility: 'ELECTORATE' });
+    const status = {
+      title: input.title,
+      opensAt: input.opensAt,
+      closesAt: input.closesAt,
+      contests: [],
+      rules: input.rules,
+      groupVersionId: input.groupVersionId,
+      categoryFilter: null,
+      turnoutVisibility: input.turnoutVisibility,
+      turnoutRefreshMin: input.turnoutRefreshMin,
+    } as unknown as AdminStatus;
+    expect(formFromStatus({ ...status, visibility: 'ELECTORATE' }).visibility).toBe('ELECTORATE');
+    expect(formFromStatus(status).visibility).toBe('PUBLIC');
+  });
+
   it('기권을 켜면 선택지 끝에 붙이고, 끄면 붙이지 않는다', () => {
     expect(toCreateInput(filled()).contests[0].options).toEqual([
       { label: '김하늘', number: 1 },

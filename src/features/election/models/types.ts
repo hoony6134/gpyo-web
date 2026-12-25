@@ -39,10 +39,11 @@ export type KeyModeInfo = {
 /** 마감 공고: 투표가 끝난 게시판의 기록 수와 마지막 체인 해시. 서버가 투표함에서 읽어 적어 둔 값이다. */
 export type ClosingNotice = { entries: number; head: string; recordedAt: string };
 
-/** GET /elections/:id/closing. 로그인 없이 볼 수 있다. */
+/** GET /elections/:id/closing. 공개 범위가 PUBLIC 이면 로그인 없이 볼 수 있다. */
 export type ClosingInfo = {
   id: string;
   status: ElectionStatus;
+  visibility?: ElectionVisibility;
   keyMode: KeyModeInfo | null;
   publicKey: string | null;
   closing: ClosingNotice | null;
@@ -64,6 +65,13 @@ export type Extension = {
 export type ElectorateMode = 'ROSTER' | 'OPEN';
 
 export type TurnoutVisibility = 'NONE' | 'ELECTORATE' | 'PUBLIC';
+
+/**
+ * 선거의 공개 범위. PUBLIC: 주소를 아는 누구나, MEMBERS: 로그인한 사용자,
+ * ELECTORATE: 선거인·개표 위원·관리 권한이 있는 사람만(그 밖의 사람에게는 서버가 없는 선거처럼 404 로 답한다).
+ * 옛 서버는 주지 않는다. 없으면 PUBLIC 이다.
+ */
+export type ElectionVisibility = 'PUBLIC' | 'MEMBERS' | 'ELECTORATE';
 export type ContestType = 'SINGLE' | 'YES_NO' | 'RANKED';
 
 /**
@@ -131,6 +139,8 @@ export type ElectionInfo = {
   rules: ElectionRules;
   turnoutVisibility: TurnoutVisibility;
   turnoutRefreshMin: number;
+  /** 공개 범위. 옛 서버는 주지 않는다 */
+  visibility?: ElectionVisibility;
   /** 옛 서버는 주지 않는다. 없으면 비밀투표다. */
   ballotType?: BallotType;
   electorateMode?: ElectorateMode;
@@ -190,6 +200,9 @@ export type Turnout = {
   /** 기준이 없거나 아직 값을 공개하지 않으면 null */
   quorumMet: boolean | null;
   status: ElectionStatus;
+  /** 선거의 공개 범위와 투표율 페이지의 공개 범위. 옛 서버는 주지 않는다 */
+  visibility?: ElectionVisibility;
+  turnoutVisibility?: TurnoutVisibility;
   closesAt: string;
   /** 투표 기간을 연장한 횟수. 연장한 적이 없으면 빠진다 */
   extensions?: number;
@@ -234,6 +247,7 @@ export type ResultOutcome = {
 export type ElectionResult = {
   /** 옛 서버는 주지 않는다. 없으면 공표된 결과다. */
   status?: 'PUBLISHED' | 'TALLIED' | 'CLOSED_UNOPENED' | 'CANCELLED' | 'INVALIDATED';
+  visibility?: ElectionVisibility;
   ballotType?: BallotType;
   /** [문항][칸] 득표. 칸은 단일 선택·찬반이면 선택지, 순위 선택이면 순위 조합이다. */
   counts: number[][] | null;

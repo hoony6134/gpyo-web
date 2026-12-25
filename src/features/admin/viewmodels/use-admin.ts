@@ -13,6 +13,7 @@ import { downloadText } from '@/common/utils';
 import {
   type AdminStatus,
   type CreateElectionInput,
+  type ElectionVisibility,
   type GroupVersion,
   type UserRef,
   type VersionResult,
@@ -82,6 +83,24 @@ export function useUpdateElection(id: string) {
         qc.invalidateQueries({ queryKey: ['elections'] }),
         qc.invalidateQueries({ queryKey: ['election', id] }),
         qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+      ]),
+  });
+}
+
+/**
+ * 공개 범위를 바꾼다. 초안이 아니어도 된다. 바뀌면 이 선거를 보여 주는 조회를 모두 새로 받는다:
+ * 범위가 좁아지면 지금 보던 사람에게도 더는 보이지 않을 수 있다.
+ */
+export function useSetVisibility(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (visibility: ElectionVisibility) => client.setVisibility(id, visibility),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['election', id] }),
+        qc.invalidateQueries({ queryKey: ['admin-status', id] }),
+        qc.invalidateQueries({ queryKey: ['turnout', id] }),
+        qc.invalidateQueries({ queryKey: ['result', id] }),
       ]),
   });
 }

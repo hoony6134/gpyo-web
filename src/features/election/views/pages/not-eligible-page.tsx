@@ -21,6 +21,7 @@ import {
   type EligibilityRequest,
   type EligibilityRequestKind,
   REQUEST_REASON_MAX,
+  accessDenial,
   blockedMessage,
   requestKinds,
   useEligibilityState,
@@ -59,11 +60,18 @@ export function NotEligiblePage({ id, studentId }: NotEligiblePage.Props) {
   const [kind, setKind] = useState<EligibilityRequestKind>(requestKinds[0].kind);
   const [reason, setReason] = useState('');
 
+  const denial = state.isError ? accessDenial(state.error, true) : null;
   if (!state.data)
     return (
       <VoterShell as="main">
         <BackLink to="/" />
-        {state.isError ? (
+        {denial ? (
+          // 선거인에게만 공개한 선거는 명부에 없는 사람에게 보이지 않아서 신청도 받지 않는다
+          <CenterState
+            title={denial.title}
+            description={`${denial.description} 이런 선거는 명부에 넣어 달라는 신청을 받지 않아요.`}
+          />
+        ) : state.isError ? (
           <CenterState
             title="신청 상태를 불러오지 못했어요"
             description={errorMessage(state.error)}

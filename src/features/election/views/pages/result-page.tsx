@@ -12,6 +12,7 @@ import {
 import { errorMessage, isHttpError } from '@/common/lib';
 import { cn, formatDateTime, formatNumber, formatPct } from '@/common/utils';
 import {
+  boardRecordNote,
   decisionView,
   decisionsOf,
   electorateWord,
@@ -28,6 +29,7 @@ import {
   useElection,
   useParticipantSummary,
   useResult,
+  visibilityOf,
 } from '@/features/election/viewmodels';
 
 import { BoardCheckPanel, ParticipantSummaryView, QueryState, RankedResult } from '../components';
@@ -255,7 +257,12 @@ export function ResultPage({ id }: ResultPage.Props) {
         </Notice>
       ) : (
         <div className="mt-auto pt-8">
-          <BoardCheckPanel election={election} boxUrl={detail.boxUrl} buttonVariant="surface" />
+          <BoardCheckPanel
+            election={election}
+            boxUrl={detail.boxUrl}
+            buttonVariant="surface"
+            note={boardRecordNote(visibilityOf(detail))}
+          />
         </div>
       )}
     </VoterShell>

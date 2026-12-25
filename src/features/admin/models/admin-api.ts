@@ -8,6 +8,7 @@ import {
   type CreateGrantInput,
   type ElectionDeleted,
   type ElectionRef,
+  type ElectionVisibility,
   type TrusteesResult,
   type GrantItem,
   type GrantScope,
@@ -108,6 +109,12 @@ export const adminApi = (api: ApiClient) => ({
     api.post<ElectionRef>(`/orgs/${enc(org)}/elections`, input),
   updateElection: (id: string, input: Partial<CreateElectionInput>) =>
     api.patch<ElectionRef>(`/elections/${enc(id)}`, input),
+  /** 공개 범위를 바꾼다. 확정한 뒤에도 되고, 결과를 공표했거나 끝난 선거는 넓히는 것만 된다. */
+  setVisibility: (id: string, visibility: ElectionVisibility) =>
+    api.put<{ id: string; visibility: ElectionVisibility; changed: boolean }>(
+      `/elections/${enc(id)}/visibility`,
+      { visibility },
+    ),
   /** 순서가 위원 번호가 된다. 다시 지정하면 이미 낸 공개키는 지워진다. */
   setTrustees: (id: string, userIds: string[]) =>
     api.put<TrusteesResult>(`/elections/${enc(id)}/trustees`, { userIds }),

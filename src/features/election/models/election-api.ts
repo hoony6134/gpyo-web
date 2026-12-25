@@ -19,7 +19,7 @@ export const electionApi = (api: ApiClient) => ({
   /** 가려진 값만 보낸다. 서버는 무엇에 서명하는지 알 수 없다. */
   issueToken: (id: string, blinded: string) =>
     api.post<{ blindSig: string }>(`/elections/${enc(id)}/token`, { blinded }),
-  /** 공개 범위가 PUBLIC 이면 로그인 없이도 열린다. 세션이 있으면 붙여 보낸다. */
+  /** 선거와 투표율 페이지의 공개 범위가 모두 PUBLIC 이면 로그인 없이도 열린다. 세션이 있으면 붙여 보낸다. */
   turnout: (id: string) => api.get<Turnout>(`/elections/${enc(id)}/turnout`, { auth: 'optional' }),
   /** 기명투표의 표. 누가 무엇을 골랐는지 서버에 그대로 기록된다. */
   castOpenBallot: (id: string, choices: number[]) =>
@@ -30,7 +30,7 @@ export const electionApi = (api: ApiClient) => ({
     api.post<{ id: string; status: string; released: boolean }>(
       `/elections/${enc(id)}/tally/release`,
     ),
-  /** 키 방식, 선거 공개키, 마감 공고. 누구에게나 같은 값이다 */
+  /** 키 방식, 선거 공개키, 마감 공고. 볼 수 있는 사람에게는 누구에게나 같은 값이다 */
   closing: (id: string) =>
     api.get<ClosingInfo>(`/elections/${enc(id)}/closing`, { auth: 'optional' }),
   result: (id: string) => api.get<ElectionResult>(`/elections/${enc(id)}/result`),
