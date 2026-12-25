@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { Link } from '@tanstack/react-router';
 
@@ -7,6 +7,7 @@ import {
   Card,
   CenterState,
   ConfirmDialog,
+  LogoMark,
   Pill,
   VoterShell,
   buttonClass,
@@ -57,31 +58,37 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
 
   return (
     <VoterShell tone="grouped" as="main">
-      <div className="flex items-center justify-between">
-        <span className="text-ink-2 min-w-0 truncate text-[15px] font-semibold">{userName}님</span>
-        <div className="flex shrink-0 items-center gap-4">
-          {canManage && (
-            <Link
-              to="/admin"
-              className="text-accent flex h-11 items-center text-[15px] font-semibold no-underline"
-            >
-              관리
-            </Link>
-          )}
-          <Link
-            to="/create"
-            className="text-accent flex h-11 items-center text-[15px] font-semibold no-underline"
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex shrink-0 items-center gap-2">
+          <LogoMark size={28} />
+          <span className="text-[19px] font-bold tracking-[-0.3px]">지표</span>
+        </span>
+        <span className="bg-surface flex h-9 min-w-0 items-center gap-2 rounded-full py-1 pr-3.5 pl-1">
+          <span
+            aria-hidden
+            className="bg-accent-soft text-accent-strong flex size-7 shrink-0 items-center justify-center rounded-full text-[13px] font-bold"
           >
-            투표 만들기
-          </Link>
-          <Link
-            to="/verify"
-            className="text-accent flex h-11 items-center text-[15px] font-semibold no-underline"
-          >
-            내 표 확인
-          </Link>
-        </div>
+            {userName.slice(0, 1)}
+          </span>
+          <span className="text-ink-soft min-w-0 truncate text-sm font-semibold">{userName}님</span>
+        </span>
       </div>
+      <nav aria-label="바로 가기" className="mt-5 flex gap-2">
+        <QuickLink to="/create" label="투표 만들기">
+          <path d="M10 4.5v11M4.5 10h11" />
+        </QuickLink>
+        <QuickLink to="/verify" label="내 표 확인">
+          <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+        </QuickLink>
+        {canManage && (
+          <QuickLink to="/admin" label="관리">
+            <path d="M4 6h12M4 10h12M4 14h12" />
+            <circle cx="8" cy="6" r="1.6" fill="var(--color-surface)" />
+            <circle cx="13" cy="10" r="1.6" fill="var(--color-surface)" />
+            <circle cx="7" cy="14" r="1.6" fill="var(--color-surface)" />
+          </QuickLink>
+        )}
+      </nav>
       {empty ? (
         <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
           <img src="/img/clay_empty.svg" alt="" width={120} height={120} className="block" />
@@ -98,7 +105,7 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
           </Link>
         </div>
       ) : (
-        <h1 className="m-0 mt-2 text-[26px] leading-[35px] font-bold tracking-[-0.5px]">
+        <h1 className="m-0 mt-7 text-[26px] leading-[35px] font-bold tracking-[-0.5px]">
           지금 참여할 수 있는
           <br />
           {todo.length > 0 ? `투표가 ${todo.length}개 있어요` : '투표가 없어요'}
@@ -240,6 +247,39 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
         onConfirm={onLogout}
       />
     </VoterShell>
+  );
+}
+
+/** 홈 위쪽의 바로 가기 한 칸. 아이콘과 이름을 세로로 놓는다. */
+function QuickLink({
+  to,
+  label,
+  children,
+}: {
+  to: '/create' | '/verify' | '/admin';
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      to={to}
+      className="bg-surface text-ink-soft flex min-h-[68px] min-w-0 flex-1 flex-col items-center justify-center gap-1.5 rounded-2xl px-2 py-2.5 text-[13px] leading-[18px] font-semibold no-underline"
+    >
+      <svg
+        aria-hidden
+        width="20"
+        height="20"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {children}
+      </svg>
+      {label}
+    </Link>
   );
 }
 
