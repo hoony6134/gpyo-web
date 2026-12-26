@@ -90,7 +90,7 @@ export function DonePage({ id }: DonePage.Props) {
     }
   };
   const saveImage = () =>
-    saveReceiptImage(detail.election.title ?? '선거관리시스템', receipt.receipt).catch((e) =>
+    saveReceiptImage(detail.election.title ?? '전자투표시스템', receipt.receipt).catch((e) =>
       toast(errorMessage(e)),
     );
 

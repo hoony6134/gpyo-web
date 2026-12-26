@@ -47,7 +47,7 @@ function translate(e: unknown): Error {
   if (name === 'NotAllowedError' || name === 'AbortError')
     return new PasskeyError('CANCELLED', '패스키 확인을 취소했거나 시간이 지났어요.');
   if (name === 'InvalidStateError')
-    return new PasskeyError('EXISTS', '이 기기에는 이미 선거관리시스템 패스키가 있어요.');
+    return new PasskeyError('EXISTS', '이 기기에는 이미 전자투표시스템 패스키가 있어요.');
   if (name === 'NotSupportedError' || name === 'SecurityError')
     return new PasskeyError('UNAVAILABLE', '이 브라우저에서는 패스키를 쓸 수 없어요.');
   return e instanceof Error ? e : new Error('패스키를 쓰지 못했어요.');
@@ -84,7 +84,7 @@ export const browserPasskeys: PasskeyProvider = {
       cred = await navigator.credentials.create({
         publicKey: {
           challenge: buf(randomBytes(32)), // 서버 인증에 쓰지 않으므로 검증할 곳이 없다
-          rp: { id: rpId, name: '선거관리시스템' },
+          rp: { id: rpId, name: '전자투표시스템' },
           user: { id: buf(user.id), name: user.name, displayName: user.displayName },
           pubKeyCredParams: [
             { type: 'public-key', alg: -7 },

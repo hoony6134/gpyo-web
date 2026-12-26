@@ -1,7 +1,7 @@
 // render-check 의 '하우스 사이트에서 가져오기' 부분.
 // 하우스 사이트와 하우스 사이트 API 를 앱과 다른 출처의 진짜 서버로 띄운다. 그래서 새 창 열기,
 // 창 사이의 postMessage, 다른 출처로 가는 요청(CORS 사전 요청과 CSP 포함)이 브라우저에서 실제로 돈다.
-// 흉내 낸 응답의 모양은 하우스 사이트 API 문서의 "Integrations — 선거관리시스템 (gpyo) resident import" 와 같다.
+// 흉내 낸 응답의 모양은 하우스 사이트 API 문서의 "Integrations — 전자투표시스템 (gpyo) resident import" 와 같다.
 const http = require('node:http');
 
 const MESSAGE_TYPE = 'gist-house:gpyo-resident-import';
@@ -86,9 +86,9 @@ async function houseServers({ port, web }) {
     }
     return html(
       res,
-      `<title>선거관리시스템으로 명단 보내기</title>
+      `<title>전자투표시스템으로 명단 보내기</title>
 <body style="font-family: sans-serif; padding: 24px">
-<h1 style="font-size: 20px">선거관리시스템으로 거주자 명단을 보낼까요?</h1>
+<h1 style="font-size: 20px">전자투표시스템으로 거주자 명단을 보낼까요?</h1>
 <p>현재 거주자의 학번, 이름, 하우스를 한 번 보내요.</p>
 <button id="allow">허용</button> <button id="deny">취소</button>
 <p id="note"></p>
@@ -115,7 +115,7 @@ async function houseServers({ port, web }) {
 
   const api = http.createServer(async (req, res) => {
     const url = new URL(req.url, origins.api);
-    // 선거관리시스템의 출처에만, 이 경로에만 연다. 쿠키는 받지 않는다.
+    // 전자투표시스템의 출처에만, 이 경로에만 연다. 쿠키는 받지 않는다.
     const cors = {
       'access-control-allow-origin': web,
       'access-control-allow-headers': 'authorization',
@@ -283,7 +283,7 @@ async function houseScenario({ context, page, go, shot, problems, backends, hous
   });
   await card.getByText('호실은 받지 않아요.').waitFor();
   await card.getByText('하우스 사이트 관리자 계정이 필요해요.').waitFor();
-  await card.getByText('선거관리시스템 서버로는 보내지 않아요.').waitFor();
+  await card.getByText('전자투표시스템 서버로는 보내지 않아요.').waitFor();
   if ((await card.textContent()).includes('·')) bad('안내에 가운뎃점이 있어요');
   await shot(page, `house-${label}-01-intro`);
 

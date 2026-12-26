@@ -31,7 +31,7 @@ export function LoginPage({ next }: LoginPage.Props) {
     <VoterShell as="main" className="pt-[max(env(safe-area-inset-top),72px)]">
       <div className="flex items-center gap-2">
         <LogoMark />
-        <span className="text-[17px] font-bold tracking-[-0.2px]">선거관리시스템</span>
+        <span className="text-[17px] font-bold tracking-[-0.2px]">전자투표시스템</span>
       </div>
       <img
         src="/img/clay_ballot.svg"
@@ -101,7 +101,7 @@ export function LoginPage({ next }: LoginPage.Props) {
           to="/open-source"
           className="text-accent -mt-1 text-center text-[13px] leading-[18px] font-semibold no-underline"
         >
-          선거관리시스템이 어떻게 동작하는지 보기
+          전자투표시스템이 어떻게 동작하는지 보기
         </Link>
       </BottomCta>
     </VoterShell>

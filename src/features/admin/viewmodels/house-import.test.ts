@@ -17,7 +17,7 @@ describe('하우스 사이트 오류 안내', () => {
     expect(houseErrorMessage(err(401, 'GPYO_TOKEN_USED'))).toContain('이미 한 번 받았어요');
     expect(houseErrorMessage(err(401))).toContain('처음부터 다시 해 주세요');
     expect(houseErrorMessage(err(403, 'GPYO_ORIGIN_NOT_ALLOWED'))).toContain(
-      '이 주소의 선거관리시스템에는 명단을 내주지 않아요',
+      '이 주소의 전자투표시스템에는 명단을 내주지 않아요',
     );
     expect(houseErrorMessage(err(403))).toContain('관리자 권한이 없어요');
     expect(houseErrorMessage(err(400, 'RESIDENCY_NO_BATCH'))).toContain('거주 현황이 아직 없어요');

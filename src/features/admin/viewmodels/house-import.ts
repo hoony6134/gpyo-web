@@ -20,14 +20,14 @@ export function houseErrorMessage(e: unknown): string {
   if (isHttpError(e, 401))
     return '허용한 뒤 시간이 너무 지났거나 하우스 사이트에서 로그아웃했어요. 처음부터 다시 해 주세요.';
   if (isHttpError(e, 403, 'GPYO_ORIGIN_NOT_ALLOWED'))
-    return '하우스 사이트가 이 주소의 선거관리시스템에는 명단을 내주지 않아요. 하우스 사이트 관리자에게 알려 주세요.';
+    return '하우스 사이트가 이 주소의 전자투표시스템에는 명단을 내주지 않아요. 하우스 사이트 관리자에게 알려 주세요.';
   if (isHttpError(e, 403))
     return '허용한 계정에 하우스 사이트 관리자 권한이 없어요. 관리자 계정으로 다시 해 주세요.';
   if (isHttpError(e, 400, 'RESIDENCY_NO_BATCH'))
     return '하우스 사이트에 올라온 거주 현황이 아직 없어요. 하우스 사이트에 거주 현황을 먼저 올려 주세요.';
   if (isHttpError(e, 429)) return '요청이 너무 잦아요. 1분쯤 뒤에 다시 해 주세요.';
   if (isHttpError(e, 503))
-    return '하우스 사이트에서 선거관리시스템으로 명단을 내주는 기능이 꺼져 있어요. 하우스 사이트 관리자에게 알려 주세요.';
+    return '하우스 사이트에서 전자투표시스템으로 명단을 내주는 기능이 꺼져 있어요. 하우스 사이트 관리자에게 알려 주세요.';
   if (isHttpError(e)) return '하우스 사이트에서 명단을 받지 못했어요. 잠시 후 다시 해 주세요.';
   if (e instanceof TypeError) return '하우스 사이트에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
   if (e instanceof Error && e.message) return e.message;

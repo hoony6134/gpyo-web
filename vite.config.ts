@@ -90,8 +90,8 @@ export default defineConfig(({ mode }) => {
         },
         manifest: {
           id: '/',
-          name: '선거관리시스템',
-          short_name: '선거관리시스템',
+          name: '전자투표시스템',
+          short_name: '전자투표시스템',
           description: 'GIST 학부생을 위한 전자투표',
           lang: 'ko',
           start_url: '/',
