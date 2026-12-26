@@ -114,7 +114,7 @@ describe('승인하기 전에 알아야 할 것', () => {
   });
 });
 
-  it('켜지 않았고 투표 중일 때만 막는다: 값이 없는 선거도 서버처럼 막는다', () => {
+it('켜지 않았고 투표 중일 때만 막는다: 값이 없는 선거도 서버처럼 막는다', () => {
   it('껐고 투표 중일 때만 막고, 값이 없는 옛 선거는 막지 않는다', () => {
     const rules = { voterList: { whileOpen: false } };
     expect(participationHeld({ status: 'OPEN', rules })).toBe(true);
