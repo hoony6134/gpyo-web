@@ -1,6 +1,12 @@
-import { countedBallots, trusteeDecrypt, verifyBoard } from 'gpyo-crypto';
+import {
+  boardHead,
+  countedBallots,
+  electionPublicKey,
+  trusteeDecrypt,
+  verifyBoard,
+} from 'gpyo-crypto';
 
-import { type BoardJson, type ElectionResult, type ShareJson } from './types';
+import { type BoardJson, type ElectionJson, type ElectionResult, type ShareJson } from './types';
 
 export type BoardExpectation = {
   electionId: string;
@@ -66,43 +72,127 @@ export function checkBoard(board: BoardJson, expect: BoardExpectation): BoardRep
   }
 }
 
+/**
+ * 값을 견주기 위한 정본 표기: 키를 정렬하고 공백을 없앤 JSON.
+ * gpyo-api 의 canonicalJson (src/common/canonical.ts) 과 같은 글자를 낸다.
+ */
+export function canonicalJson(v: unknown): string {
+  if (v === null || v === undefined) return 'null';
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    const keys = Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/**
+ * 받은 선거 정의가 내가 아는 선거 정의와 다른 곳을 말로 알려 준다. 같으면 null.
+ * 선거 id 만 같고 발급 키·위원 키·문항이 다른 게시판을 같은 선거로 받아들이지 않기 위한 것이다.
+ */
+export function electionMismatch(
+  known: ElectionJson,
+  got: ElectionJson | undefined,
+): string | null {
+  if (!got || typeof got !== 'object') return '선거 정보가 없어요';
+  if (got.id !== known.id) return '다른 선거예요';
+  const same = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
+  if (!same(got.issuerKey, known.issuerKey)) return '투표권 발급 키가 달라요';
+  if (!same(got.trustees, known.trustees) || !same(got.keygen, known.keygen))
+    return '개표 위원의 키가 달라요';
+  if (!same(got.contests, known.contests)) return '문항이나 선택지가 달라요';
+  if (got.allowRevote !== known.allowRevote) return '다시 투표 허용 여부가 달라요';
+  if (!same(got, known)) return '선거 정보가 달라요';
+  return null;
+}
+
 /** 공고된 게시판의 끝: 기록 수와 마지막 체인 해시 */
 export type BoardHeadExpectation = { entries: number; head: string };
 
+const isHead = (v: unknown): v is BoardHeadExpectation =>
+  !!v &&
+  typeof v === 'object' &&
+  Number.isInteger((v as BoardHeadExpectation).entries) &&
+  (v as BoardHeadExpectation).entries >= 0 &&
+  typeof (v as BoardHeadExpectation).head === 'string' &&
+  /^[0-9a-f]{64}$/.test((v as BoardHeadExpectation).head);
+
+/** 위원이 복호화하기 전에 눈으로 견줘 볼 값들 */
+export type BoardInspection = {
+  /** 내려받은 게시판의 기록 수 */
+  entries: number;
+  /** 집계에 들어갈 표 수(투표권마다 마지막 표) */
+  counted: number;
+  /** 내려받은 게시판의 끝 값(마지막 체인 해시, 16진 64자) */
+  head: string;
+  /** 게시판의 선거 정보에서 다시 계산한 선거 공개키 (16진 64자) */
+  electionKey: string;
+};
+
 /**
- * [개표 위원의 기기] 게시판을 검증하며 합친 암호문에 대한 자기 몫을 계산한다.
- * expected 를 주면 받은 게시판이 공고된 것과 다를 때 계산하지 않는다. 문턱 방식에서는 꼭 넘긴다:
- * 투표함이 일부만 담은 게시판을 주고 복호화를 받아 가는 일을 막는다 (gpyo-crypto PROTOCOL.md 10.2절).
+ * [개표 위원의 기기] 1단계: 비밀키를 쓰기 전에 내려받은 게시판을 검증한다.
+ * 선거 정보가 내가 아는 것(known)과 같은지 보고, 체인·투표권 서명·표의 증명을 모두 확인한 다음
+ * 위원이 공고와 견줄 값(기록 수, 끝 값, 선거 공개키)을 돌려준다. 키 방식과 상관없이 같다.
+ */
+export function inspectBoard(board: BoardJson, known: ElectionJson): BoardInspection {
+  const diff = electionMismatch(known, board?.election);
+  if (diff) throw new Error(`게시판이 내가 아는 선거와 달라요: ${diff}. 복호화하지 않았어요.`);
+  const counted = countedBallots(board).length;
+  const { entries, head } = boardHead(board);
+  return { entries, counted, head, electionKey: electionPublicKey(board.election) };
+}
+
+/**
+ * [개표 위원의 기기] 2단계: 게시판을 검증하며 합친 암호문에 대한 자기 몫을 계산한다.
+ * expected(공고된 기록 수와 끝 값)와 known(내가 아는 선거 정의)은 전원 방식에서도 꼭 넘긴다.
+ * 없거나, 받은 게시판이 그것과 다르면 계산하지 않는다: 투표함이 일부만 담은 게시판이나 다른 키로 만든
+ * 게시판을 주고 복호화를 받아 가는 일을 막는다 (gpyo-crypto PROTOCOL.md 10.2절).
  * x 는 전원 방식에서는 비밀키, 문턱 방식에서는 키 절차에 쓴 비밀이다.
  */
 export function decryptShare(
   board: BoardJson,
   index: number,
   x: string,
-  expected?: BoardHeadExpectation,
+  expected: BoardHeadExpectation,
+  known: ElectionJson,
 ): ShareJson[][] {
-  return trusteeDecrypt(board, index, x, expected);
+  if (!isHead(expected))
+    throw new Error('마감 공고(게시판 기록 수와 끝 값) 없이는 복호화하지 않아요.');
+  if (!known) throw new Error('확정된 선거 정보 없이는 복호화하지 않아요.');
+  const diff = electionMismatch(known, board?.election);
+  if (diff) throw new Error(`게시판이 내가 아는 선거와 달라요: ${diff}. 복호화하지 않았어요.`);
+  return trusteeDecrypt(board, index, x, { entries: expected.entries, head: expected.head });
 }
 
 export type BoardJob =
   | { kind: 'verify'; board: BoardJson; expect: BoardExpectation }
+  | { kind: 'inspect'; board: BoardJson; election: ElectionJson }
   | {
       kind: 'decrypt';
       board: BoardJson;
       index: number;
       x: string;
-      expected?: BoardHeadExpectation;
+      expected: BoardHeadExpectation;
+      election: ElectionJson;
     };
 export type BoardJobResult =
   | { kind: 'verify'; report: BoardReport }
+  | { kind: 'inspect'; inspection: BoardInspection }
   | { kind: 'decrypt'; shares: ShareJson[][] }
   | { kind: 'error'; reason: string };
 
 export function runBoardJob(job: BoardJob): BoardJobResult {
   try {
-    return job.kind === 'verify'
-      ? { kind: 'verify', report: checkBoard(job.board, job.expect) }
-      : { kind: 'decrypt', shares: decryptShare(job.board, job.index, job.x, job.expected) };
+    if (job.kind === 'verify') return { kind: 'verify', report: checkBoard(job.board, job.expect) };
+    if (job.kind === 'inspect')
+      return { kind: 'inspect', inspection: inspectBoard(job.board, job.election) };
+    return {
+      kind: 'decrypt',
+      shares: decryptShare(job.board, job.index, job.x, job.expected, job.election),
+    };
   } catch (e) {
     return { kind: 'error', reason: e instanceof Error ? e.message : String(e) };
   }

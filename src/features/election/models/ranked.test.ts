@@ -1,5 +1,6 @@
 import {
   assembleTally,
+  boardHead,
   chainNext,
   checkBallot,
   electionKey,
@@ -267,7 +268,7 @@ describe('순위 선택 표를 만들고, 열어 보고, 게시판에서 다시 
     });
     board.tally = assembleTally(
       board,
-      secrets.map((x, i) => decryptShare(board, i, x)),
+      secrets.map((x, i) => decryptShare(board, i, x, boardHead(board), election)),
     );
     const expected = [countsOf(ballots), [6, 6]];
     const report = checkBoard(board, {

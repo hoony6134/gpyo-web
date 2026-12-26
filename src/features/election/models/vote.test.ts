@@ -1,5 +1,6 @@
 import {
   assembleTally,
+  boardHead,
   chainNext,
   checkBallot,
   checkToken,
@@ -305,7 +306,9 @@ describe('게시판 검증과 개표', () => {
       entries: 5,
     });
 
-    const shares = trusteeSecrets.map((x, i) => decryptShare(board, i, x));
+    const shares = trusteeSecrets.map((x, i) =>
+      decryptShare(board, i, x, boardHead(board), election),
+    );
     board.tally = assembleTally(board, shares);
 
     const result = {

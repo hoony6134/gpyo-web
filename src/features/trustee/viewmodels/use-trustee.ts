@@ -6,10 +6,14 @@ import { env, isHttpError } from '@/common/lib';
 import { downloadText } from '@/common/utils';
 import { useSubmitTrusteeKey } from '@/features/admin';
 import {
+  type BoardInspection,
+  type BoardJson,
   type ElectionInfo,
   type ElectionJson,
   box,
   fetchBoard,
+  isHeadHex,
+  normalizeHex,
   resolveBoxUrl,
   runBoardJobAsync,
 } from '@/features/election';
@@ -17,7 +21,6 @@ import {
   type KeyKind,
   type TrusteeKeyFile,
   type TrusteePublic,
-  electionKeyHex,
   generateTrusteeKey,
   keyFileName,
   parseKeyFile,
@@ -198,24 +201,92 @@ async function readKey(
 }
 
 /**
- * 마감 후: 보관소에서(또는 예전처럼 파일에서) 비밀키를 꺼내고, 게시판을 내려받아 검증하면서 내 몫을 계산해 투표함에 낸다.
- * 비밀키는 워커로만 넘어가고 네트워크로는 나가지 않는다.
+ * 게시판에서 집계될 표 수와 서버(gpyo-api)가 센 참여자 수(투표권을 받은 사람 수)를 견준다.
+ * 표는 투표권마다 한 장이므로 집계될 표가 참여자보다 많을 수 없다. 받고도 내지 않은 사람이 있어 조금 적을 수는 있다.
+ * 크게 다르면(더 많거나, 열에 하나 넘게 모자라면) 게시판이 줄었거나 바뀌었을 수 있으니 크게 알린다.
+ */
+export function ballotCountGap(
+  counted: number,
+  voted: number | undefined,
+): { tone: 'negative' | 'warning'; text: string } | null {
+  if (voted === undefined || counted === voted) return null;
+  if (counted > voted)
+    return {
+      tone: 'negative',
+      text: `집계에 들어갈 표(${counted}장)가 서버가 센 참여자(${voted}명)보다 많아요. 있을 수 없는 일이에요. 내 몫을 내지 말고 관리자와 다른 위원에게 알려 주세요.`,
+    };
+  const missing = voted - counted;
+  return missing > Math.max(1, Math.floor(voted / 10))
+    ? {
+        tone: 'negative',
+        text: `집계에 들어갈 표(${counted}장)가 서버가 센 참여자(${voted}명)보다 ${missing}장이나 적어요. 게시판에서 표가 빠졌을 수 있어요. 내 몫을 내지 말고 관리자와 다른 위원에게 알려 주세요.`,
+      }
+    : {
+        tone: 'warning',
+        text: `집계에 들어갈 표(${counted}장)가 서버가 센 참여자(${voted}명)보다 ${missing}장 적어요. 투표권을 받고 표를 내지 않은 사람이 있으면 생길 수 있는 차이예요.`,
+      };
+}
+
+/** 확인을 마친 게시판에서 위원에게 보여 줄 값 */
+export type CheckedBoard = BoardInspection & {
+  /** 서버(gpyo-api)가 알려 준 마감 공고의 기록 수. 내려받은 게시판과 같다는 것까지 확인한 값이다. */
+  closingEntries: number;
+};
+
+/**
+ * 마감 후의 부분 복호화. 키 방식(전원·문턱)과 상관없이 두 단계로 나눈다.
+ *
+ * 1단계 inspect: 비밀키를 꺼내기 전에 게시판을 내려받아 검증한다. 내가 아는 선거 정의와 같은 게시판인지,
+ *   서버가 알려 준 마감 공고(기록 수와 끝 값)와 같은지 확인하고, 기록 수·집계될 표 수·선거 공개키를 보여 준다.
+ * 2단계 submit: 위원이 공고에서 읽은 끝 값을 직접 적는다. 그 값이 1단계에서 검증한 게시판의 끝 값과 같을 때만
+ *   비밀키를 꺼내 같은 게시판으로 내 몫을 계산해 투표함에 낸다.
+ *
+ * 마감 공고가 없으면 어느 방식에서도 복호화하지 않는다. 비밀키는 워커로만 넘어가고 네트워크로는 나가지 않는다.
  */
 export function useTrusteeDecrypt(info: ElectionInfo | undefined, vault: KeyVault) {
   const qc = useQueryClient();
   const { open } = vault;
-  return useMutation({
-    mutationFn: async (source: DecryptSource) => {
+  const [checked, setChecked] = useState<{ board: BoardJson; view: CheckedBoard } | null>(null);
+
+  const inspect = useMutation({
+    mutationFn: async (): Promise<CheckedBoard> => {
       const election = info?.election;
-      const mine = info?.me.trustee;
-      if (!info || !election || !mine) throw new Error('선거 정보를 불러오지 못했어요.');
-      const keygen = election.keygen;
-      // 문턱 방식에서는 공고된 게시판의 끝(기록 수와 마지막 체인 해시)을 꼭 넘긴다. 받은 게시판이 그것과 다르면 계산하지 않는다.
-      const expected = keygen ? info.closing : undefined;
-      if (keygen && !expected)
+      if (!info || !election || !info.me.trustee) throw new Error('선거 정보를 불러오지 못했어요.');
+      const closing = info.closing;
+      if (!closing)
         throw new Error(
           '마감 공고를 아직 받지 못했어요. 잠시 뒤에 다시 해 주세요. 공고 없이는 복호화하지 않아요.',
         );
+      setChecked(null);
+      const board = await fetchBoard(info.boxUrl, election.id);
+      const out = await runBoardJobAsync({ kind: 'inspect', board, election });
+      if (out.kind !== 'inspect')
+        throw new Error(out.kind === 'error' ? out.reason : '게시판을 확인하지 못했어요.');
+      const got = out.inspection;
+      if (got.entries !== closing.entries || got.head !== closing.head)
+        throw new Error(
+          `내려받은 게시판(기록 ${got.entries}건)이 마감 공고(기록 ${closing.entries}건)와 달라요. 복호화하지 않았어요. 관리자와 다른 위원에게 알려 주세요.`,
+        );
+      const view = { ...got, closingEntries: closing.entries };
+      setChecked({ board, view });
+      return view;
+    },
+  });
+
+  const submit = useMutation({
+    mutationFn: async ({ source, head }: { source: DecryptSource; head: string }) => {
+      const election = info?.election;
+      const mine = info?.me.trustee;
+      if (!info || !election || !mine) throw new Error('선거 정보를 불러오지 못했어요.');
+      if (!checked) throw new Error('먼저 게시판을 내려받아 확인해 주세요.');
+      // 위원이 공고에서 읽어 직접 적은 끝 값. 화면이 대신 채워 주지 않는다.
+      const announced = normalizeHex(head);
+      if (!isHeadHex(announced)) throw new Error('공고된 게시판 끝 값은 16진수 64자예요.');
+      if (announced !== checked.view.head)
+        throw new Error(
+          '적은 끝 값이 내려받은 게시판의 끝 값과 달라요. 복호화하지 않았어요. 공고를 다시 확인하고, 그래도 다르면 관리자와 다른 위원에게 알려 주세요.',
+        );
+      const keygen = election.keygen;
       const key = keygen
         ? await readSecret(source, { ...election, keygen }, mine, open)
         : await readKey(
@@ -224,17 +295,13 @@ export function useTrusteeDecrypt(info: ElectionInfo | undefined, vault: KeyVaul
             mine.index,
             open,
           );
-      const board = await fetchBoard(info.boxUrl, election.id);
-      if (board.election.id !== election.id) throw new Error('다른 선거의 게시판이에요.');
-      // 내가 아는 선거 정보(키 절차의 기록 포함)와 같은 선거의 게시판이어야 한다
-      if (keygen && electionKeyHex(board.election) !== electionKeyHex(election))
-        throw new Error('게시판의 선거 공개키가 확정된 것과 달라요. 복호화하지 않았어요.');
       const out = await runBoardJobAsync({
         kind: 'decrypt',
-        board,
+        board: checked.board,
         index: key.index,
         x: key.x,
-        ...(expected ? { expected: { entries: expected.entries, head: expected.head } } : {}),
+        expected: { entries: checked.view.entries, head: announced },
+        election,
       });
       if (out.kind !== 'decrypt')
         throw new Error(out.kind === 'error' ? out.reason : '복호화하지 못했어요.');
@@ -244,7 +311,7 @@ export function useTrusteeDecrypt(info: ElectionInfo | undefined, vault: KeyVaul
         key.index,
         out.shares,
       );
-      return { index: key.index, ballots: new Set(board.entries.map((e) => e.token)).size };
+      return { index: key.index, ballots: checked.view.counted };
     },
     onSettled: () =>
       Promise.all([
@@ -252,6 +319,8 @@ export function useTrusteeDecrypt(info: ElectionInfo | undefined, vault: KeyVaul
         qc.invalidateQueries({ queryKey: ['admin-status', info?.id] }),
       ]),
   });
+
+  return { inspect, submit, checked: checked?.view ?? null };
 }
 
 /** 가장 최근에 패스키를 만들지 못한 까닭. */

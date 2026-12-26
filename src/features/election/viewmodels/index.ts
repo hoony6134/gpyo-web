@@ -7,6 +7,7 @@ export {
   type ResultOutcome,
   type WinRuleKind,
   type BoardJob,
+  type BoardInspection,
   type BoardJobResult,
   type BoardJson,
   type BoxElection,

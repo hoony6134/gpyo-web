@@ -375,6 +375,12 @@ export const isThreshold = (mode: KeyModeInfo | null | undefined): boolean =>
 export const groupHex = (hex: string, size = 4): string =>
   (hex.match(new RegExp(`.{1,${size}}`, 'g')) ?? []).join(' ');
 
+/** 사람이 적거나 붙여 넣은 16진 값에서 띄어쓰기를 없애고 소문자로 맞춘다 */
+export const normalizeHex = (text: string): string => text.replace(/[\s-]+/g, '').toLowerCase();
+
+/** 게시판 끝 값(체인 해시)의 모양인지: 16진 64자 */
+export const isHeadHex = (text: string): boolean => /^[0-9a-f]{64}$/.test(text);
+
 /** 게시판의 마지막 체인 해시를 줄여 적은 값 (앞 16자) */
 export const shortHead = (head: string): string => groupHex(head.slice(0, 16));
 
