@@ -310,7 +310,7 @@ export const titleMatches = (typed: string, title: string) => typed.trim() === t
 export const participationHeld = (e: {
   status: string;
   rules?: { voterList?: { whileOpen?: boolean } };
-}) => e.status === 'OPEN' && e.rules?.voterList?.whileOpen === false;
+}) => e.status === 'OPEN' && e.rules?.voterList?.whileOpen !== true;
 
 /**
  * 참여 현황에서 쓰는 말. 비밀투표에서 서버가 아는 것은 투표권을 내준 사실뿐이라 "투표했다"고 쓰지 않는다.
