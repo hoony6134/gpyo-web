@@ -49,6 +49,8 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
   const { election } = detail;
   const choices = openBallot ? (draft.choices as number[]) : (draft.prepared?.choices ?? []);
   const used = isHttpError(submit.error, 409);
+  // 지금 만들어 둔 표의 검증 코드. 열어 볼지 낼지 고르기 전에 보여 준다.
+  const shown = draft.prepared?.receipt ?? null;
 
   return (
     <VoterShell as="main">
@@ -102,6 +104,21 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
         <InfoRow label="제출 후 수정">{election.allowRevote ? '가능' : '불가'}</InfoRow>
       </div>
 
+      {!openBallot && shown && (
+        <div className="bg-bg mt-5 flex flex-col gap-2 rounded-[14px] px-4 py-3.5">
+          <span className="text-ink-2 text-[13px] leading-[18px] font-semibold">
+            이 표의 검증 코드
+          </span>
+          <span className="text-[15px] leading-[22px] font-semibold tracking-[0.5px] break-all select-all">
+            {formatReceipt(shown)}
+          </span>
+          <span className="text-ink-2 text-[13px] leading-[18px]">
+            표는 이미 만들어 두었어요. 열어 보든 제출하든 바로 이 코드의 표예요. 누르기 전에 앞 여덟
+            글자라도 적어 두고, 열어 본 내용이나 제출한 뒤에 받는 코드와 같은지 견줘 주세요.
+          </span>
+        </div>
+      )}
+
       {openBallot ? (
         <Notice tone="warning" className="mt-5">
           {OPEN_BALLOT_NOTICE}
@@ -110,7 +127,7 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
         <div className="mt-5 flex flex-col gap-3">
           <Notice tone={audit.ok ? 'positive' : 'negative'}>
             {audit.ok
-              ? '열어 본 표는 고른 그대로 암호화돼 있었어요. 그 표는 버리고 새 표를 만들었어요.'
+              ? '열어 본 표는 고른 그대로 암호화돼 있었어요. 그 표는 버리고 새 표를 만들었어요. 새 표의 검증 코드는 위에 있어요.'
               : '열어 본 표가 고른 내용과 달라요. 제출하지 말고 관리자에게 알려 주세요.'}
           </Notice>
           <details className="bg-bg rounded-[14px] px-4 py-3 text-[13px] leading-[18px]">
@@ -126,6 +143,9 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
               </dd>
               <dt className="text-ink-2 font-semibold">버린 표의 검증 코드</dt>
               <dd className="m-0 break-all">{formatReceipt(audit.receipt)}</dd>
+              <dd className="text-ink-2 m-0">
+                열어 보기 전에 화면에 있던 코드와 같아야 해요. 저장한 파일에도 들어 있어요.
+              </dd>
               <dt className="text-ink-2 font-semibold">암호화에 쓴 난수</dt>
               <dd className="m-0 font-mono break-all">
                 {audit.record.opening.map((row) => row.join(' ')).join(' / ')}
@@ -172,7 +192,7 @@ export function ConfirmPage({ id }: ConfirmPage.Props) {
               const onSuccess = () =>
                 navigate({ to: '/elections/$id/done', params: { id }, replace: true });
               if (openBallot) named.mutate(undefined, { onSuccess });
-              else secret.mutate(undefined, { onSuccess });
+              else if (shown) secret.mutate(shown, { onSuccess });
             }}
           >
             {submit.isPending ? '제출하는 중' : '제출하기'}

@@ -128,11 +128,11 @@ export function useBallotAudit(detail: ElectionDetail | undefined) {
   return { audit, open, save, close: () => setAudit(null) };
 }
 
-/** 표를 투표함에 낸다. */
+/** 표를 투표함에 낸다. shownReceipt 는 확인 화면에 보여 준 검증 코드다: 바로 그 표만 낸다. */
 export function useSubmitBallot(detail: ElectionDetail | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async () => {
+    mutationFn: async (shownReceipt: string) => {
       if (!detail) throw new Error('선거 정보를 불러오지 못했어요.');
       const id = detail.election.id;
       const token = voteStore.getToken(id);
@@ -147,6 +147,7 @@ export function useSubmitBallot(detail: ElectionDetail | undefined) {
         prepared,
         store: voteStore,
         allowRevote: detail.election.allowRevote,
+        shownReceipt,
       });
       ballotDraft.clear(id);
       return receipt;

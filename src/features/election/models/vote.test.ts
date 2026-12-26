@@ -275,6 +275,9 @@ describe('표 만들기와 열어 보기', () => {
     expect(audit.ok).toBe(true);
     expect(audit.record.format).toBe('gpyo-audit/v1');
     expect(audit.record.opening).toEqual(prepared.opening);
+    // 열기 전에 화면에 보여 준 검증 코드가 기록에 들어 있고, 표에서 다시 계산한 값과 같다
+    expect(audit.record.receipt).toBe(prepared.receipt);
+    expect(audit.record.receipt).toBe(receiptOf(audit.record.ballot));
     // 감사 기록에는 투표권이 들어가지 않는다
     expect(JSON.stringify(audit.record)).not.toContain(token.signature);
 
@@ -330,6 +333,36 @@ describe('투표함 제출', () => {
     expect(board.entries).toHaveLength(1);
     // 다시 투표할 수 없는 선거: 낸 뒤에는 투표권을 이 기기에 남기지 않는다
     expect(store.getToken(election.id)).toBeNull();
+  });
+
+  it('화면에 보여 준 검증 코드와 다른 표는 내지 않는다', async () => {
+    const { calls, api, box } = fakeBackends();
+    const store = createVoteStore(memoryStorage(), me);
+    const token = await issueVotingToken({ election, api, store });
+    const shown = prepareBallot(election, token, [0]);
+    const other = prepareBallot(election, token, [1]);
+    await expect(
+      submitBallot({
+        electionId: election.id,
+        boxUrl: BOX,
+        box,
+        token,
+        prepared: other,
+        store,
+        shownReceipt: shown.receipt,
+      }),
+    ).rejects.toThrow('보여 드린 표');
+    expect(calls.filter((c) => c.url.startsWith(BOX))).toHaveLength(0);
+    const stored = await submitBallot({
+      electionId: election.id,
+      boxUrl: BOX,
+      box,
+      token,
+      prepared: shown,
+      store,
+      shownReceipt: shown.receipt,
+    });
+    expect(stored.receipt).toBe(shown.receipt);
   });
 
   it('투표함이 다른 검증 코드를 돌려주면 받아들이지 않는다', async () => {

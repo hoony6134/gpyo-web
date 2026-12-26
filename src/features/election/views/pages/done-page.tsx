@@ -106,7 +106,8 @@ export function DonePage({ id }: DonePage.Props) {
           {code}
         </span>
         <span className="text-ink-2 text-[13px] leading-[18px]">
-          개표 후 내 표가 포함됐는지 확인할 때 써요.
+          제출하기 전에 확인 화면에서 본 코드와 같아야 해요. 개표 후 내 표가 포함됐는지 확인할 때
+          써요.
         </span>
         <div className="mt-1 flex gap-2">
           <button type="button" onClick={copy} className={smallButton}>

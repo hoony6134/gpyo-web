@@ -37,6 +37,11 @@ export type BallotAudit = {
   record: {
     format: 'gpyo-audit/v1';
     election: ElectionJson;
+    /**
+     * 열어 본 표의 검증 코드. 열지 낼지 고르기 전에 화면에 보여 준 값이다.
+     * 독립 도구는 이 값이 ballot 의 SHA-256 과 같은지, 유권자가 미리 적어 둔 값과 같은지 확인한다.
+     */
+    receipt: string;
     ballot: string;
     choices: Choice[];
     opening: string[][];
@@ -114,6 +119,9 @@ export function prepareBallot(
 /**
  * 제출 전 감사("표 열어 보기"). 암호화에 쓴 난수를 공개해, 이 표가 정말 고른 대로 만들어졌는지 확인한다.
  * 열어 본 표는 비밀이 아니므로 제출하면 안 된다. 호출한 쪽은 반드시 `prepareBallot` 으로 새 표를 만든다.
+ *
+ * 이 확인이 뜻을 가지려면 앱이 표를 먼저 만들어 그 검증 코드를 화면에 보여 준 다음에 유권자가 "열어 볼지, 낼지"를
+ * 골라야 한다. 그래야 앱이 어느 쪽이 될지 모르는 채로 표를 정해야 한다. 그래서 기록에 그 검증 코드를 함께 담는다.
  */
 export function auditPreparedBallot(election: ElectionJson, prepared: PreparedBallot): BallotAudit {
   return {
@@ -122,6 +130,7 @@ export function auditPreparedBallot(election: ElectionJson, prepared: PreparedBa
     record: {
       format: 'gpyo-audit/v1',
       election,
+      receipt: prepared.receipt,
       ballot: prepared.ballot,
       choices: prepared.choices,
       opening: prepared.opening,
@@ -144,8 +153,12 @@ export async function submitBallot(deps: {
   store: VoteStore;
   /** 다시 투표할 수 있는 선거인지. 그렇지 않으면 낸 뒤에 투표권을 지운다 */
   allowRevote?: boolean;
+  /** 제출 전에 화면에 보여 준 검증 코드. 주면 낼 표가 바로 그 표일 때만 낸다 */
+  shownReceipt?: string;
 }): Promise<StoredReceipt> {
   const { electionId, boxUrl, box, token, prepared, store } = deps;
+  if (deps.shownReceipt !== undefined && deps.shownReceipt !== receiptOf(prepared.ballot))
+    throw new Error('화면에 보여 드린 표와 낼 표가 달라요. 제출하지 않았어요.');
   const accepted = await box.submitBallot(boxUrl, electionId, {
     token: token.token,
     signature: token.signature,
