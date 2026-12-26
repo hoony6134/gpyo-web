@@ -433,9 +433,6 @@ export const normalizeHex = (text: string): string => text.replace(/[\s-]+/g, ''
 /** 게시판 끝 값(체인 해시)의 모양인지: 16진 64자 */
 export const isHeadHex = (text: string): boolean => /^[0-9a-f]{64}$/.test(text);
 
-/** 게시판의 마지막 체인 해시를 줄여 적은 값 (앞 16자) */
-export const shortHead = (head: string): string => groupHex(head.slice(0, 16));
-
 /** 키 절차에 올라온 불만 한 건을 문장으로. who 는 위원 번호(0부터)를 부르는 이름으로 바꾼다 */
 export function verdictLine(
   v: { by: number; against: number; atFault: number },

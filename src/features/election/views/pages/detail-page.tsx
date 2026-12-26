@@ -130,6 +130,18 @@ export function DetailPage({ id }: DetailPage.Props) {
         </Notice>
       )}
 
+      {detail.closing && !openBallot && (
+        <Card className="mt-5 flex flex-col gap-3">
+          <span className="text-[15px] font-semibold">마감 공고</span>
+          <span className="text-ink-2 text-[13px] leading-[18px]">
+            투표가 끝난 게시판의 기록은 {formatNumber(detail.closing.entries)}건이고, 끝 값은 아래
+            64자예요. 개표 위원은 이 값의 게시판에 대해서만 복호화해요. 선거관리 기구의 공고와 견줘
+            보세요.
+          </span>
+          <KeyFingerprint value={detail.closing.head} label="게시판 끝 값" />
+        </Card>
+      )}
+
       {turnout && (
         <Card className="mt-5 flex flex-col gap-3.5">
           <div className="flex items-baseline justify-between">

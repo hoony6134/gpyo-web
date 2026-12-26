@@ -12,9 +12,10 @@ import {
   impactText,
   isOpenBallot,
   isOpenElectorate,
+  isHeadHex,
   isThreshold,
   keyModeLine,
-  shortHead,
+  normalizeHex,
   verdictLine,
   lastExtension,
   materialsOf,
@@ -337,11 +338,15 @@ describe('개표 위원 키의 방식을 알리는 말', () => {
     expect(isThreshold(undefined)).toBe(false);
   });
 
-  it('견줄 값은 네 자씩 끊고, 게시판의 끝 값은 앞 16자만 보여 준다', () => {
+  it('견줄 값은 네 자씩 끊되 줄이지 않고, 사람이 적은 값은 띄어쓰기와 대소문자를 맞춰 견준다', () => {
     const hex = '0123456789abcdef'.repeat(4);
     expect(groupHex(hex).split(' ')).toHaveLength(16);
     expect(groupHex(hex).replaceAll(' ', '')).toBe(hex);
-    expect(shortHead(hex)).toBe('0123 4567 89ab cdef');
+    expect(normalizeHex(` ${groupHex(hex).toUpperCase()}\n`)).toBe(hex);
+    expect(isHeadHex(hex)).toBe(true);
+    // 앞 16자만 같은 값은 같은 값이 아니다
+    expect(isHeadHex(hex.slice(0, 16))).toBe(false);
+    expect(normalizeHex(hex.slice(0, 16) + 'f'.repeat(48))).not.toBe(hex);
   });
 
   it('불만은 누가 누구에게서 틀린 조각을 받았다고 했는지와 확인한 결과를 말한다', () => {

@@ -28,6 +28,7 @@ import {
 import {
   type ElectionStatus,
   BoardCheckPanel,
+  KeyFingerprint,
   MilestoneList,
   decisionView,
   decisionsOf,
@@ -40,7 +41,6 @@ import {
   phaseOf,
   publishAudience,
   quorumPctOf,
-  shortHead,
   useElectionInfo,
   useParticipantSummary,
   useReleaseTally,
@@ -566,9 +566,17 @@ export function TallyPage({ id }: TallyPage.Props) {
                   <>
                     <span className="text-sm font-semibold">마감 공고</span>
                     <span className="text-ink-2 text-[13px] leading-[18px]">
-                      게시판 기록 {formatNumber(status.closing.entries)}건, 끝 값{' '}
-                      <span className="font-mono">{shortHead(status.closing.head)}</span>. 위원들이
-                      복호화하기 전에 각자 화면의 값과 견줄 수 있게 이 값을 공고해 주세요.
+                      게시판 기록 {formatNumber(status.closing.entries)}건, 끝 값은 아래 64자예요.
+                    </span>
+                    <KeyFingerprint value={status.closing.head} label="게시판 끝 값" />
+                    <span className="font-mono text-[13px] leading-[18px] break-all select-all">
+                      {status.closing.head}
+                    </span>
+                    <span className="text-ink-2 text-[13px] leading-[18px]">
+                      기록 수와 끝 값 64자를 줄이지 말고 그대로 공고해 주세요. 위원은 공고에서 읽은
+                      끝 값을 직접 적어야 복호화할 수 있어요. 이 값은 서버가 투표함에서 읽어 온
+                      것이니, 공고하기 전에 위의 게시판 직접 검증하기로 내려받은 게시판과 같은지도
+                      확인해 주세요.
                     </span>
                   </>
                 )}

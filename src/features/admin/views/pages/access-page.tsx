@@ -378,10 +378,15 @@ function AuditSection({
             <span className="text-ink-2 text-[13px] leading-[18px]">
               {check.data
                 ? check.data.ok
-                  ? `${formatNumber(check.data.count)}줄이 모두 이어져 있어요. 마지막 해시 ${check.data.headHash.slice(0, 16)}…`
+                  ? `${formatNumber(check.data.count)}줄이 모두 이어져 있다고 서버가 답했어요. 마지막 해시는 아래 값이에요. 줄이지 말고 따로 적어 두면 나중에 기록이 바뀌었는지 견줄 수 있어요.`
                   : `${check.data.brokenAtSeq}번째 줄에서 이어지지 않아요. 기록이 바뀌었을 수 있어요.`
                 : '처음부터 끝까지 해시를 다시 계산해요.'}
             </span>
+            {check.data?.ok && (
+              <span className="font-mono text-[13px] leading-[18px] break-all select-all">
+                {check.data.headHash}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2.5">
             {check.data &&
