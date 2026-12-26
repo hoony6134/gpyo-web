@@ -113,6 +113,10 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
       ? status.keygen?.stage === 'complete'
       : trustees.length > 0 && trustees.every((t) => t.keySubmitted));
   const iAmTrustee = trustees.some((t) => t.userId === userId);
+  // 전원 방식에서 위원이 한 명이면 그 한 사람이 선거 비밀키를 통째로 가진다: 혼자서 표를 하나씩 열 수 있다
+  const soleTrustee = !openBallot && !threshold && trustees.length === 1;
+  const soleTrusteeWarning =
+    '개표 위원이 한 명뿐이에요. 그 위원은 혼자서 표를 하나씩 열어 볼 수 있어서, 비밀투표가 그 한 사람에게만 달려 있게 돼요. 서로 다른 사람 두 명 이상을 지정해 주세요.';
   const extensions = status.extensions ?? [];
   const ended = endedNotice(state);
   const milestones =
@@ -424,6 +428,7 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                 </span>
               </>
             )}
+            {draft && soleTrustee && <Notice tone="warning">{soleTrusteeWarning}</Notice>}
             {draft && !can.freeze && (
               <span className="text-ink-2 text-sm">확정은 선거 관리자가 해요.</span>
             )}
@@ -456,7 +461,9 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
             ? '확정하면 문항과 규칙, 전체 학생 수를 바꿀 수 없어요. 투표가 시작되면 로그인한 사람은 누구나 한 번 투표할 수 있어요.'
             : threshold
               ? '확정하면 문항과 규칙, 개표에 필요한 위원 수를 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요. 위원들이 각자 화면의 선거 공개키를 서로 견줘 모두 같다고 확인했을 때만 확정해 주세요.'
-              : '확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요.'
+              : openBallot
+                ? '확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요.'
+                : '확정하면 문항과 규칙, 개표 위원의 키를 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요. 확정한 뒤에는 선거 안내 화면에 보이는 선거 공개키와 선거 지문을 공고해 주세요.'
         }
         confirmLabel="확정하기"
         onCancel={() => setFreezing(false)}
@@ -464,7 +471,9 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
           setFreezing(false);
           action.mutate('freeze');
         }}
-      />
+      >
+        {soleTrustee && <Notice tone="warning">{soleTrusteeWarning}</Notice>}
+      </ConfirmDialog>
       <ConfirmDialog
         open={discarding}
         tone="danger"

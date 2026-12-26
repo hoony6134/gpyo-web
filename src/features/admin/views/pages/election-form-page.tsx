@@ -694,7 +694,11 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             <ul className="text-accent-strong m-0 flex list-disc flex-col gap-1 pl-4 text-[13px] leading-5">
               <li>관리 화면에서 한 일은 모두 감사 기록에 남아요.</li>
               <li>선거를 확정하면 설정을 바꿀 수 없어요.</li>
-              <li>마감 전에는 누구도 중간 집계를 볼 수 없어요.</li>
+              <li>
+                {form.ballotType === 'OPEN'
+                  ? '마감 전에는 관리 화면에 중간 집계를 보여 주지 않아요.'
+                  : '표는 암호화돼 있어서, 개표 위원이 모여 복호화하기 전에는 관리자도 득표를 볼 수 없어요.'}
+              </li>
               <li>
                 {form.ballotType === 'OPEN'
                   ? '기명투표의 사람별 선택은 개표한 뒤에 권한이 있는 관리자만 볼 수 있어요.'

@@ -199,7 +199,8 @@ export function DetailPage({ id }: DetailPage.Props) {
         )}
         {me.eligible && !openBallot && (
           <InfoRow label="투표권">
-            {me.tokenIssuedAt ? `${formatDateTime(me.tokenIssuedAt)} 발급` : '아직 받지 않았어요'}
+            {/* 받은 시각은 보여 주지 않는다: 서버도 표와 이어 볼 수 없게 날짜까지만 남기는 값이다 */}
+            {me.tokenIssuedAt ? '받았어요' : '아직 받지 않았어요'}
           </InfoRow>
         )}
         {me.eligible && openBallot && (
