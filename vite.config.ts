@@ -27,6 +27,11 @@ const originOf = (url: string | undefined) => {
  * connect-src 는 환경 변수로 받은 두 백엔드와 IdP 토큰 엔드포인트, 하우스 사이트 API 의 출처만 허용한다.
  * 하우스 사이트 API 는 명단을 가져올 때 한 번 부른다. 기본값은 src/common/lib/env.ts 와 같다.
  * 개발 서버는 Vite 가 인라인 스크립트를 쓰므로 빌드에만 적용한다.
+ *
+ * 메타 태그로는 frame-ancestors 를 줄 수 없고, HTML 이 아닌 응답에는 적용되지 않는다. 그래서 환경 변수와
+ * 상관없는 지시문은 vercel.json 의 응답 헤더로도 보낸다(frame-ancestors 'none' 포함). 브라우저는 두 정책을
+ * 모두 지키므로, connect-src 는 여기(메타 태그)에서, 나머지는 양쪽에서 막힌다. 아래 목록을 바꾸면
+ * vercel.json 의 Content-Security-Policy 도 함께 바꾼다 (src/common/lib/deploy-headers.test.ts 가 확인한다).
  */
 function csp(env: Record<string, string>): Plugin {
   return {
