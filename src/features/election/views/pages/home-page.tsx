@@ -66,7 +66,7 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
       <div className="flex items-center justify-between gap-3">
         <span className="flex shrink-0 items-center gap-2">
           <LogoMark size={28} />
-          <span className="text-[19px] font-bold tracking-[-0.3px]">지표</span>
+          <span className="text-[19px] font-bold tracking-[-0.3px]">선거관리시스템</span>
         </span>
         <span className="bg-surface flex h-9 min-w-0 items-center gap-2 rounded-full py-1 pr-3.5 pl-1">
           <span

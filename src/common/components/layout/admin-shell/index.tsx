@@ -27,11 +27,11 @@ export function AdminShell({ items, footer, children }: AdminShell.Props) {
       >
         <Link
           to="/admin"
-          aria-label="지표 관리"
+          aria-label="선거관리시스템 관리"
           className="text-ink flex shrink-0 items-center gap-2 px-3 pb-5 no-underline max-[760px]:py-0 max-[760px]:pr-2 max-[760px]:pl-0.5"
         >
           <LogoMark size={26} />
-          <span className="text-base font-bold max-[760px]:hidden">지표 관리</span>
+          <span className="text-base font-bold max-[760px]:hidden">선거관리시스템 관리</span>
         </Link>
         {items.map((item) => (
           <Link

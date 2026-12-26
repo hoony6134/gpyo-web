@@ -50,7 +50,7 @@ export function parseKeyFile(
     !hex.test(v.x ?? '') ||
     !hex.test(v.h ?? '')
   )
-    throw new Error('지표의 개표 위원 비밀키 파일이 아니에요.');
+    throw new Error('선거관리시스템의 개표 위원 비밀키 파일이 아니에요.');
   if (v.electionId !== expect.electionId) throw new Error('다른 선거의 비밀키 파일이에요.');
   if (expect.trustees[v.index!]?.h !== v.h)
     throw new Error('이 선거에 등록된 공개키와 맞지 않는 파일이에요.');
@@ -114,7 +114,7 @@ export async function parseSecretFile(
     !hex.test(v.secret ?? '') ||
     !hex.test(v.keyId ?? '')
   )
-    throw new Error('지표의 개표 위원 비밀 파일이 아니에요.');
+    throw new Error('선거관리시스템의 개표 위원 비밀 파일이 아니에요.');
   if (v.electionId !== expect.electionId) throw new Error('다른 선거의 비밀 파일이에요.');
   if (v.index !== expect.index)
     throw new Error(

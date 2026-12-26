@@ -1,6 +1,6 @@
 # gpyo-web
 
-지표(전자투표)의 웹 앱. [gsainfoteam/template-csr-fe](https://github.com/gsainfoteam/template-csr-fe)에서 시작했다.
+선거관리시스템(전자투표)의 웹 앱. [gsainfoteam/template-csr-fe](https://github.com/gsainfoteam/template-csr-fe)에서 시작했다.
 
 ## Environment & Tooling
 

@@ -19,7 +19,7 @@ export const VISIBILITY_CHOICES: {
   {
     value: 'MEMBERS',
     label: '로그인한 사용자',
-    description: '지표에 로그인한 사람만 공고와 결과를 볼 수 있어요.',
+    description: '선거관리시스템에 로그인한 사람만 공고와 결과를 볼 수 있어요.',
   },
   {
     value: 'ELECTORATE',
