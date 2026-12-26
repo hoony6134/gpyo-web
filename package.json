@@ -24,7 +24,7 @@
     "clsx": "^2.1.1",
     "dayjs": "^1.11.20",
     "framer-motion": "^15.0.3",
-    "gpyo-crypto": "github:hoony6134/gpyo-crypto#2cef4a8881e8810ed14a171640bb72fb02c5ee89",
+    "gpyo-crypto": "github:hoony6134/gpyo-crypto#bb3f563b6dcd5142ae675d41df48627a9a430f12",
     "pretendard": "^1.3.9",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
