@@ -19,10 +19,13 @@ import {
   electorateWord,
   isOpenBallot,
   isOpenElectorate,
+  clearLocalVotes,
   localReceiptOf,
   phaseOf,
   statusBadge,
+  unspentTokenCount,
   useElections,
+  usePurgeEndedTokens,
   useTurnouts,
 } from '@/features/election/viewmodels';
 
@@ -32,6 +35,8 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
   const { data, isPending, isError, error } = useElections();
   const turnouts = useTurnouts(data);
   const [asking, setAsking] = useState(false);
+  usePurgeEndedTokens(data);
+  const unspent = asking ? unspentTokenCount() : 0;
 
   const list = data ?? [];
   const open = list.filter((e) => phaseOf(e.status) === 'open');
@@ -241,10 +246,17 @@ export function HomePage({ userName, canManage, onLogout }: HomePage.Props) {
       <ConfirmDialog
         open={asking}
         title="로그아웃할까요?"
-        description="이 기기에 남겨 둔 검증 코드는 그대로 있어요."
+        description={
+          unspent > 0
+            ? '이 기기에 저장된 투표권과 검증 코드를 지워요. 검증 코드는 미리 적어 두세요. 아직 표를 내지 않은 투표권은 다시 받을 수 없어서 남겨 둬요. 여럿이 쓰는 기기라면 먼저 투표를 마쳐 주세요.'
+            : '이 기기에 저장된 투표권과 검증 코드를 지워요. 검증 코드는 미리 적어 두세요. 로그아웃한 뒤에는 이 기기에서 표를 고칠 수 없어요.'
+        }
         confirmLabel="로그아웃"
         onCancel={() => setAsking(false)}
-        onConfirm={onLogout}
+        onConfirm={() => {
+          clearLocalVotes();
+          onLogout();
+        }}
       />
     </VoterShell>
   );

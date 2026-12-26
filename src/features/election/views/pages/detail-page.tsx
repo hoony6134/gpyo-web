@@ -32,6 +32,7 @@ import {
   isRestricted,
   isThreshold,
   keyModeLine,
+  localReceiptOf,
   lastExtension,
   materialsOf,
   methodLabel,
@@ -85,7 +86,11 @@ export function DetailPage({ id }: DetailPage.Props) {
     openBallot
       ? void navigate({ to: '/elections/$id/vote', params: { id } })
       : issue.mutate(undefined, {
-          onSuccess: () => navigate({ to: '/elections/$id/vote', params: { id } }),
+          // 옛 저장분을 옮겨 왔는데 이미 낸 표가 있고 다시 투표할 수 없으면 고르는 화면으로 가지 않는다
+          onSuccess: () =>
+            !election.allowRevote && localReceiptOf(id)
+              ? undefined
+              : navigate({ to: '/elections/$id/vote', params: { id } }),
         });
 
   return (

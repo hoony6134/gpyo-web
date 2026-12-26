@@ -1,6 +1,7 @@
 import {
   auditBallot,
   castVote,
+  checkToken,
   issuerKey,
   newToken,
   receiptOf,
@@ -54,6 +55,7 @@ export class TokenUnavailableError extends Error {
  * 투표권을 받는다.
  * 1) 32바이트 토큰을 뽑고 2) 가려서(blind) 3) 발급 서비스에 가려진 값만 보내고 4) 가림을 벗긴다(finalize).
  * 완성된 토큰과 서명만 저장한다. 가림 역원(inv)은 이 함수 안에서만 산다.
+ * 저장소는 지금 로그인한 사용자의 것만 돌려준다. 같은 기기에 남아 있는 다른 사람의 투표권은 쓰지 않는다.
  */
 export async function issueVotingToken(deps: {
   election: ElectionJson;
@@ -61,6 +63,9 @@ export async function issueVotingToken(deps: {
   store: VoteStore;
 }): Promise<VotingToken> {
   const { election, api, store } = deps;
+  // 받은 투표권을 저장할 곳(사용자)을 모르면 요청하지 않는다. 받고 나서 잃어버리면 다시 받을 수 없다.
+  if (!store.hasOwner())
+    throw new Error('로그인한 사용자를 확인하지 못했어요. 다시 로그인해 주세요.');
   const saved = store.getToken(election.id);
   if (saved) return saved;
 
@@ -73,7 +78,15 @@ export async function issueVotingToken(deps: {
   try {
     ({ blindSig } = await api.issueToken(election.id, bytesToHex(blinded)));
   } catch (e) {
-    if (isHttpError(e, 409)) throw new TokenUnavailableError();
+    if (isHttpError(e, 409)) {
+      // 서버가 "이 사용자는 이미 받았다"고 했다. 사용자를 구분하지 않던 옛 저장분이 이 선거의 발급 키로
+      // 서명된 것이면 이 사용자의 것으로 옮겨 쓴다(판올림 전에 받아 둔 투표권을 잃지 않게).
+      const legacy = store.adoptLegacy(election.id, (t) =>
+        checkToken(election, t.token, t.signature),
+      );
+      if (legacy) return legacy;
+      throw new TokenUnavailableError();
+    }
     throw e;
   }
   // finalize 는 서명이 유효하지 않으면 예외를 던진다(발급 서비스가 엉뚱한 값을 돌려준 경우)
@@ -119,6 +132,8 @@ export function auditPreparedBallot(election: ElectionJson, prepared: PreparedBa
 /**
  * 표를 투표함에 낸다. 보내는 것은 토큰, 서명, 표뿐이다(`opening` 과 선택 내용은 보내지 않는다).
  * 투표함이 돌려준 검증 코드가 내가 계산한 값과 다르면 받아들이지 않는다.
+ * 다시 투표할 수 없는 선거(allowRevote 가 아님)에서는 낸 뒤에 투표권을 이 기기에서 지운다. 더 쓸 일이 없고,
+ * 남겨 두면 기기를 본 사람이 게시판의 어느 기록이 이 사람의 표인지 알 수 있다.
  */
 export async function submitBallot(deps: {
   electionId: string;
@@ -127,6 +142,8 @@ export async function submitBallot(deps: {
   token: VotingToken;
   prepared: PreparedBallot;
   store: VoteStore;
+  /** 다시 투표할 수 있는 선거인지. 그렇지 않으면 낸 뒤에 투표권을 지운다 */
+  allowRevote?: boolean;
 }): Promise<StoredReceipt> {
   const { electionId, boxUrl, box, token, prepared, store } = deps;
   const accepted = await box.submitBallot(boxUrl, electionId, {
@@ -142,5 +159,6 @@ export async function submitBallot(deps: {
     chainHash: accepted.chainHash,
   };
   store.setReceipt(electionId, stored);
+  if (!deps.allowRevote) store.dropToken(electionId);
   return stored;
 }

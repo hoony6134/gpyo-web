@@ -31,6 +31,8 @@ import { createVoteStore, memoryStorage } from './vote-store';
 const API = 'https://api.gpyo.test/v1';
 const BOX = 'https://box.gpyo.test/v1';
 const SESSION = 'session.jwt.value';
+/** 이 기기에 로그인한 사용자 */
+const me = () => 'user-1';
 
 type Call = {
   url: string;
@@ -119,7 +121,7 @@ beforeAll(async () => {
 describe('투표권 발급', () => {
   it('가려진 값만 보내고, 돌려받은 서명을 벗기면 투표함이 받아 주는 투표권이 된다', async () => {
     const { calls, api } = fakeBackends();
-    const store = createVoteStore(memoryStorage());
+    const store = createVoteStore(memoryStorage(), me);
 
     const issued = await issueVotingToken({ election, api, store });
 
@@ -140,22 +142,30 @@ describe('투표권 발급', () => {
   it('저장된 것은 토큰과 서명뿐이다', async () => {
     const { api } = fakeBackends();
     const storage = memoryStorage();
-    const seen: string[] = [];
-    const store = createVoteStore({
-      ...storage,
-      setItem: (k, v) => {
-        seen.push(v);
-        storage.setItem(k, v);
+    const seen: [string, string][] = [];
+    const store = createVoteStore(
+      {
+        ...storage,
+        setItem: (k, v) => {
+          seen.push([k, v]);
+          storage.setItem(k, v);
+        },
       },
-    });
+      me,
+    );
     await issueVotingToken({ election, api, store });
-    expect(seen).toHaveLength(1);
-    expect(Object.keys(JSON.parse(seen[0])).sort()).toEqual(['signature', 'token']);
+    // 투표권 하나와, 로그아웃할 때 지울 것을 찾는 선거 id 목록 하나
+    expect(seen.map(([k]) => k)).toEqual([
+      `gpyo.v2.token.user-1.${election.id}`,
+      'gpyo.v2.index.user-1',
+    ]);
+    expect(Object.keys(JSON.parse(seen[0][1])).sort()).toEqual(['signature', 'token']);
+    expect(JSON.parse(seen[1][1])).toEqual([election.id]);
   });
 
   it('이미 받은 투표권이 있으면 다시 요청하지 않는다', async () => {
     const { calls, api } = fakeBackends();
-    const store = createVoteStore(memoryStorage());
+    const store = createVoteStore(memoryStorage(), me);
     const first = await issueVotingToken({ election, api, store });
     const second = await issueVotingToken({ election, api, store });
     expect(second).toEqual(first);
@@ -164,17 +174,73 @@ describe('투표권 발급', () => {
 
   it('서버가 이미 발급했다고 하는데 이 기기에 투표권이 없으면 알려 준다', async () => {
     const { api } = fakeBackends();
-    await issueVotingToken({ election, api, store: createVoteStore(memoryStorage()) });
-    const empty = createVoteStore(memoryStorage());
+    await issueVotingToken({ election, api, store: createVoteStore(memoryStorage(), me) });
+    const empty = createVoteStore(memoryStorage(), me);
     await expect(issueVotingToken({ election, api, store: empty })).rejects.toBeInstanceOf(
       TokenUnavailableError,
     );
     expect(empty.getToken(election.id)).toBeNull();
   });
 
+  it('같은 기기의 다른 사용자는 앞 사람의 투표권을 쓰지 않고 자기 것을 받는다', async () => {
+    const { calls, api } = fakeBackends();
+    const device = memoryStorage();
+    let user: string | null = 'user-a';
+    const store = createVoteStore(device, () => user);
+    const first = await issueVotingToken({ election, api, store });
+    // 앞 사람이 로그아웃하지 않고 자리를 떴다. 다음 사람이 같은 브라우저에서 로그인한다.
+    user = 'user-b';
+    expect(store.getToken(election.id)).toBeNull();
+    // 가짜 서버는 세션 하나만 알기 때문에 두 번째 발급을 거절한다. 중요한 것은 요청이 나갔다는 것,
+    // 그리고 앞 사람의 투표권이 돌아오지 않았다는 것이다.
+    await expect(issueVotingToken({ election, api, store })).rejects.toBeInstanceOf(
+      TokenUnavailableError,
+    );
+    expect(calls).toHaveLength(2);
+    expect(store.getToken(election.id)).toBeNull();
+    user = 'user-a';
+    expect(store.getToken(election.id)).toEqual(first);
+  });
+
+  it('로그인한 사용자를 모르면 투표권을 요청하지 않는다', async () => {
+    const { calls, api } = fakeBackends();
+    const store = createVoteStore(memoryStorage(), () => null);
+    await expect(issueVotingToken({ election, api, store })).rejects.toThrow('로그인');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('사용자를 구분하지 않던 옛 저장분은 서버가 이미 발급했다고 답했을 때만, 서명이 맞을 때만 옮겨 쓴다', async () => {
+    const { api } = fakeBackends();
+    const device = memoryStorage();
+    const store = createVoteStore(device, me);
+    // 판올림 전에 받아 둔 투표권: 서버는 이 사용자에게 이미 발급했다
+    const old = await issueVotingToken({
+      election,
+      api,
+      store: createVoteStore(memoryStorage(), me),
+    });
+    device.setItem(`gpyo.token.${election.id}`, JSON.stringify(old));
+    expect(store.getToken(election.id)).toBeNull();
+    expect(await issueVotingToken({ election, api, store })).toEqual(old);
+    expect(device.getItem(`gpyo.token.${election.id}`)).toBeNull();
+    expect(store.getToken(election.id)).toEqual(old);
+
+    // 서명이 이 선거의 발급 키로 된 것이 아니면 옮기지 않는다
+    const other = createVoteStore(memoryStorage(), me);
+    const forged = memoryStorage();
+    forged.setItem(
+      `gpyo.token.${election.id}`,
+      JSON.stringify({ token: old.token, signature: 'ab'.repeat(256) }),
+    );
+    await expect(
+      issueVotingToken({ election, api, store: createVoteStore(forged, me) }),
+    ).rejects.toBeInstanceOf(TokenUnavailableError);
+    expect(other.getToken(election.id)).toBeNull();
+  });
+
   it('다른 키로 한 서명은 받아들이지 않고 저장하지도 않는다', async () => {
     const { api } = fakeBackends({ signWith: otherIssuer });
-    const store = createVoteStore(memoryStorage());
+    const store = createVoteStore(memoryStorage(), me);
     await expect(issueVotingToken({ election, api, store })).rejects.toThrow();
     expect(store.getToken(election.id)).toBeNull();
   });
@@ -186,7 +252,7 @@ describe('표 만들기와 열어 보기', () => {
     const token = await issueVotingToken({
       election,
       api,
-      store: createVoteStore(memoryStorage()),
+      store: createVoteStore(memoryStorage(), me),
     });
     const prepared = prepareBallot(election, token, [1]);
     expect(() =>
@@ -201,7 +267,7 @@ describe('표 만들기와 열어 보기', () => {
     const token = await issueVotingToken({
       election,
       api,
-      store: createVoteStore(memoryStorage()),
+      store: createVoteStore(memoryStorage(), me),
     });
     const prepared = prepareBallot(election, token, [0]);
 
@@ -220,7 +286,7 @@ describe('표 만들기와 열어 보기', () => {
     const token = await issueVotingToken({
       election,
       api,
-      store: createVoteStore(memoryStorage()),
+      store: createVoteStore(memoryStorage(), me),
     });
     const first = prepareBallot(election, token, [2]);
     const fresh = prepareBallot(election, token, [2]);
@@ -233,7 +299,7 @@ describe('표 만들기와 열어 보기', () => {
 describe('투표함 제출', () => {
   it('Authorization 헤더와 쿠키 없이, 토큰·서명·표만 보낸다', async () => {
     const { calls, api, box, board } = fakeBackends();
-    const store = createVoteStore(memoryStorage());
+    const store = createVoteStore(memoryStorage(), me);
     const token = await issueVotingToken({ election, api, store });
     const prepared = prepareBallot(election, token, [1]);
 
@@ -262,11 +328,13 @@ describe('투표함 제출', () => {
     expect(stored.receipt).toBe(prepared.receipt);
     expect(store.getReceipt(election.id)).toEqual(stored);
     expect(board.entries).toHaveLength(1);
+    // 다시 투표할 수 없는 선거: 낸 뒤에는 투표권을 이 기기에 남기지 않는다
+    expect(store.getToken(election.id)).toBeNull();
   });
 
   it('투표함이 다른 검증 코드를 돌려주면 받아들이지 않는다', async () => {
     const { api, box } = fakeBackends({ tamperReceipt: true });
-    const store = createVoteStore(memoryStorage());
+    const store = createVoteStore(memoryStorage(), me);
     const token = await issueVotingToken({ election, api, store });
     const prepared = prepareBallot(election, token, [0]);
     await expect(
@@ -341,7 +409,7 @@ describe('게시판 검증과 개표', () => {
 function fakeVoter(name: string) {
   const issuedOnce = { done: false };
   return {
-    store: createVoteStore(memoryStorage()),
+    store: createVoteStore(memoryStorage(), me),
     api: {
       issueToken: async (_id: string, blinded: string) => {
         if (issuedOnce.done) throw new Error(`${name}: 두 번 발급`);

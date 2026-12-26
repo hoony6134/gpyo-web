@@ -39,6 +39,13 @@ export function phaseOf(status: ElectionStatus): Phase {
   }
 }
 
+/**
+ * 더는 표를 낼 수 없는 상태인지. 마감 직후(CLOSED)와 기준 미달(EXTENSION_PENDING), 개표 보류는 투표 기간이
+ * 연장될 수 있어서 넣지 않는다.
+ */
+export const votingIsOver = (status: ElectionStatus): boolean =>
+  status === 'TALLIED' || phaseOf(status) === 'published' || phaseOf(status) === 'ended';
+
 export type StatusBadge = {
   label: string;
   tone: 'accent' | 'positive' | 'warning' | 'neutral';

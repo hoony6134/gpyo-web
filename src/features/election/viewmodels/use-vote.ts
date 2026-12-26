@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
@@ -8,6 +8,7 @@ import {
   type BallotAudit,
   type Choice,
   type ElectionDetail,
+  type ElectionStatus,
   type StoredReceipt,
   type VotingToken,
   TokenUnavailableError,
@@ -20,6 +21,7 @@ import {
 
 import { ballotDraft } from './ballot-draft';
 import { box, elections, voteStore } from './clients';
+import { votingIsOver } from './election-view';
 
 // 이 기기에 저장된 투표권·검증 코드가 바뀌면 화면을 다시 그리게 한다
 const listeners = new Set<() => void>();
@@ -50,6 +52,33 @@ export function useLocalVote(id: string): {
 
 export const localReceiptOf = (id: string) => voteStore.getReceipt(id);
 export const hasLocalToken = (id: string) => voteStore.getToken(id) !== null;
+
+/** 받아 두고 아직 표를 내지 않은 투표권의 수. 로그아웃하기 전에 알려 준다. */
+export const unspentTokenCount = () => voteStore.unspent().length;
+
+/**
+ * 로그아웃할 때 부른다. 이 사용자의 투표권과 검증 코드를 이 기기에서 지운다.
+ * 아직 표를 내지 않은 투표권만 남긴다: 지우면 다시 받을 수 없어서 투표할 수 없게 된다.
+ * 남긴 것도 다른 사용자로 로그인하면 읽지 않는다.
+ */
+export function clearLocalVotes() {
+  voteStore.clear({ keepUnspent: true });
+  bump();
+}
+
+/** 투표가 완전히 끝난 선거의 투표권은 더 쓸 데가 없다. 이 기기에서 지운다. 검증 코드는 남긴다. */
+export function usePurgeEndedTokens(list: { id: string; status: ElectionStatus }[] | undefined) {
+  useEffect(() => {
+    if (!list) return;
+    let changed = false;
+    for (const e of list) {
+      if (!votingIsOver(e.status)) continue;
+      changed = voteStore.dropToken(e.id) || changed;
+      voteStore.dropLegacyToken(e.id);
+    }
+    if (changed) bump();
+  }, [list]);
+}
 
 export { TokenUnavailableError };
 
@@ -117,6 +146,7 @@ export function useSubmitBallot(detail: ElectionDetail | undefined) {
         token,
         prepared,
         store: voteStore,
+        allowRevote: detail.election.allowRevote,
       });
       ballotDraft.clear(id);
       return receipt;
