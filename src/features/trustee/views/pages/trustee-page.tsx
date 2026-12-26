@@ -21,12 +21,12 @@ import {
   normalizeHex,
   statusBadge,
   useElectionInfo,
+  useElectionSeal,
   useReleaseTally,
   useTurnout,
 } from '@/features/election';
 import {
   ballotCountGap,
-  electionKeyHex,
   useCeremony,
   useDecryptionStatus,
   useEscrowImport,
@@ -93,8 +93,8 @@ export function TrusteePage({ id }: TrusteePage.Props) {
   const collected = decryptions.data?.submitted.length ?? 0;
   // 문턱 방식에서는 필요한 수가 모이면 투표함이 더 받지 않는다
   const enough = threshold && required !== undefined && collected >= required && !decrypted;
-  // 확정된 선거 정보에서 이 기기가 다시 계산한 선거 공개키
-  const frozenKey = threshold && info?.election ? electionKeyHex(info.election) : null;
+  // 확정된 선거 정보에서 이 기기가 다시 계산한 선거 공개키와 선거 지문. 키 방식과 상관없이 보여 준다.
+  const seal = useElectionSeal(info).data ?? null;
 
   return (
     <VoterShell tone="grouped" as="main">
@@ -187,14 +187,24 @@ export function TrusteePage({ id }: TrusteePage.Props) {
           {threshold && beforeFreeze && (
             <CeremonyCard ceremony={ceremony} vault={vault} me={me.index} ready={ready} />
           )}
-          {threshold && frozenKey && (
+          {seal && (
             <Card className="mt-3 flex flex-col gap-3.5">
-              <span className="text-[17px] leading-6 font-bold">선거 공개키</span>
-              <KeyFingerprint value={frozenKey} label="선거 공개키" />
+              <span className="text-[17px] leading-6 font-bold">선거 공개키와 선거 지문</span>
+              {seal.problem && (
+                <Notice tone="negative">
+                  {seal.problem} 부분 복호화를 내지 말고 관리자와 다른 위원에게 알려 주세요.
+                </Notice>
+              )}
+              {seal.key && <KeyFingerprint value={seal.key} label="선거 공개키" />}
+              <KeyFingerprint value={seal.fingerprint} label="선거 지문" />
               <span className="text-ink-2 text-[15px] leading-[22px]">
-                키 절차에서 다른 위원들과 견준 값과 같아야 해요. 이 값은 확정된 선거 정보에서 이
-                기기가 다시 계산한 것이에요. 다르다면 부분 복호화를 내지 말고 관리자에게 알려
-                주세요.
+                위는 선거 공개키, 아래는 선거 지문이에요. 둘 다 확정된 선거 정보에서 이 기기가 다시
+                계산했어요. 선거 지문에는 문항, 투표권 발급 키, 개표 위원 키가 모두 들어 있어요.
+                {threshold
+                  ? ' 선거 공개키는 키 절차에서 다른 위원들과 견준 값과 같아야 해요.'
+                  : ' 선거 공개키는 위원들이 낸 공개키를 합친 값이에요.'}{' '}
+                공고된 값, 다른 위원의 화면과 견줘 주세요. 다르다면 부분 복호화를 내지 말고
+                관리자에게 알려 주세요.
               </span>
             </Card>
           )}
@@ -320,7 +330,7 @@ export function TrusteePage({ id }: TrusteePage.Props) {
                       </span>
                       <Button
                         size="md"
-                        disabled={decrypt.inspect.isPending}
+                        disabled={decrypt.inspect.isPending || !seal || !!seal.problem}
                         onClick={() => decrypt.inspect.mutate()}
                       >
                         {decrypt.inspect.isPending ? '확인하는 중이에요' : '게시판 내려받아 확인'}

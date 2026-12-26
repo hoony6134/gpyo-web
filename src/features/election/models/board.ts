@@ -10,6 +10,8 @@ import { type BoardJson, type ElectionJson, type ElectionResult, type ShareJson 
 
 export type BoardExpectation = {
   electionId: string;
+  /** 내가 아는 선거 정의(투표할 때 쓴 것). 주면 게시판의 선거 정의 전체가 이것과 같아야 한다. */
+  election?: ElectionJson;
   /** api 가 공표한 결과. 있으면 게시판에서 다시 계산한 값과 맞춰 본다. */
   result?: Pick<ElectionResult, 'counts' | 'electorate' | 'issued' | 'ballots' | 'boardHeadHash'>;
 };
@@ -37,6 +39,9 @@ export type BoardReport =
 export function checkBoard(board: BoardJson, expect: BoardExpectation): BoardReport {
   try {
     if (board?.election?.id !== expect.electionId) throw new Error('다른 선거의 게시판이에요.');
+    // id 만 같고 발급 키·위원 키·문항이 다른 게시판을 같은 선거로 받아들이지 않는다
+    const diff = expect.election ? electionMismatch(expect.election, board.election) : null;
+    if (diff) throw new Error(`게시판의 선거 정보가 내가 아는 선거와 달라요: ${diff}.`);
     // 개표 전에는 득표가 없으므로 기록(체인, 투표권 서명, 표의 증명)만 확인한다
     const counts = board.tally ? verifyBoard(board) : (countedBallots(board), null);
     const entries = board.entries.length;

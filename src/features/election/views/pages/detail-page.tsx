@@ -42,6 +42,7 @@ import {
   quorumPctOf,
   statusBadge,
   useElection,
+  useElectionSeal,
   useIssueToken,
   useLocalVote,
   useMyOpenBallot,
@@ -67,6 +68,9 @@ export function DetailPage({ id }: DetailPage.Props) {
   const issue = useIssueToken(detail);
   const openBallot = isOpenBallot(detail);
   const mine = useMyOpenBallot(id, openBallot && !!detail?.me.eligible);
+  // 표를 잠그는 데 실제로 쓰는 키와 선거 지문. 서버가 준 글자가 아니라 선거 정의에서 계산한다.
+  const sealQuery = useElectionSeal(detail);
+  const seal = sealQuery.data ?? null;
 
   if (!detail) return <QueryState tone="grouped" loading={query.isPending} error={query.error} />;
 
@@ -228,17 +232,42 @@ export function DetailPage({ id }: DetailPage.Props) {
                 </div>
               ))}
 
-            {isThreshold(detail.keyMode) && detail.publicKey && (
+            {sealQuery.isError && (
+              <Notice tone="negative" className="mt-6">
+                선거 공개키를 계산하지 못해서 투표를 시작할 수 없어요.{' '}
+                {errorMessage(sealQuery.error)}
+              </Notice>
+            )}
+            {seal && (
               <section>
                 <h2 className="text-ink-2 m-0 mt-6 mb-2.5 text-[15px] font-semibold">
-                  선거 공개키
+                  선거 공개키와 선거 지문
                 </h2>
                 <Card className="flex flex-col gap-3">
-                  <KeyFingerprint value={detail.publicKey} label="선거 공개키" />
+                  {seal.problem && (
+                    <Notice tone="negative">
+                      {seal.problem} 이 기기에서는 투표를 시작하지 않아요. 관리자에게 알려 주세요.
+                    </Notice>
+                  )}
+                  {seal.key && (
+                    <>
+                      <span className="text-ink-2 text-[13px] leading-[18px] font-semibold">
+                        선거 공개키
+                      </span>
+                      <KeyFingerprint value={seal.key} label="선거 공개키" />
+                    </>
+                  )}
+                  <span className="text-ink-2 text-[13px] leading-[18px] font-semibold">
+                    선거 지문
+                  </span>
+                  <KeyFingerprint value={seal.fingerprint} label="선거 지문" />
                   <span className="text-ink-2 text-[13px] leading-[18px]">
-                    표를 잠그는 데 쓰는 키예요. 개표 위원들이 함께 만들었고, 위원들은 각자 화면에
-                    보이는 값이 이것과 같은지 서로 견줘요. 이 선거는 정한 수의 위원이 모이면
-                    개표하는 방식을 쓰는데, 아직 외부 검토를 받지 않은 실험 기능이에요.
+                    선거 공개키는 표를 잠그는 데 쓰는 키예요. 선거 지문은 문항, 선택지, 투표권 발급
+                    키, 개표 위원 키를 모두 묶은 값이에요. 둘 다 이 기기가 받은 선거 정보에서 직접
+                    계산했어요. 선거관리 기구가 공고한 값과 같으면 내가 보는 선거가 공고된 선거와
+                    같아요. 다르면 투표하지 말고 관리자에게 알려 주세요.
+                    {isThreshold(detail.keyMode) &&
+                      ' 이 선거는 정한 수의 위원이 모이면 개표하는 방식을 쓰는데, 아직 외부 검토를 받지 않은 실험 기능이에요.'}
                   </span>
                 </Card>
               </section>
@@ -306,7 +335,7 @@ export function DetailPage({ id }: DetailPage.Props) {
             )}
           </>
         ) : (
-          <Button block disabled={issue.isPending} onClick={start}>
+          <Button block disabled={issue.isPending || !seal || !!seal.problem} onClick={start}>
             {issue.isPending ? '투표권을 받는 중' : local.token ? '이어서 투표하기' : '투표하기'}
           </Button>
         )}

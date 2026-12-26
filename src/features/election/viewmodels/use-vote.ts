@@ -16,11 +16,12 @@ import {
   issueVotingToken,
   prepareBallot,
   resolveBoxUrl,
+  sealElection,
   submitBallot,
 } from '@/features/election/models';
 
 import { ballotDraft } from './ballot-draft';
-import { box, elections, voteStore } from './clients';
+import { box, elections, pins, voteStore } from './clients';
 import { votingIsOver } from './election-view';
 
 // 이 기기에 저장된 투표권·검증 코드가 바뀌면 화면을 다시 그리게 한다
@@ -88,6 +89,10 @@ export function useIssueToken(detail: ElectionDetail | undefined) {
   return useMutation({
     mutationFn: async () => {
       if (!detail) throw new Error('선거 정보를 불러오지 못했어요.');
+      // 표를 잠글 키가 믿을 만한지 먼저 본다. 아니면 투표권도 받지 않는다(한 번만 받을 수 있다).
+      const seal = await sealElection(detail.election, detail.publicKey, pins);
+      if (seal.problem)
+        throw new Error(`${seal.problem} 투표를 시작하지 않았어요. 관리자에게 알려 주세요.`);
       return issueVotingToken({ election: detail.election, api: elections, store: voteStore });
     },
     onSettled: () => {

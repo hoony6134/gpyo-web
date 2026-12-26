@@ -7,6 +7,7 @@ import {
   type BoardJobResult,
   type BoardReport,
   type ElectionDetail,
+  type ElectionJson,
   type ElectionResult,
   type MyBallot,
   type MyBallotStatus,
@@ -41,9 +42,14 @@ export type BoardCheck = BoardReport & { result: ElectionResult | null };
 
 /**
  * 투표함에서 게시판을 내려받아 이 브라우저에서 전부 다시 검증한다.
- * 공표된 결과가 있으면 그 값과도 맞춰 본다.
+ * 공표된 결과가 있으면 그 값과도 맞춰 본다. election(내가 아는 선거 정의)을 주면 게시판의 선거 정의 전체가
+ * 그것과 같은지도 본다.
  */
-export function useBoardCheck(electionId: string, boxUrl: string | undefined) {
+export function useBoardCheck(
+  electionId: string,
+  boxUrl: string | undefined,
+  election?: ElectionJson,
+) {
   return useMutation({
     mutationFn: async (): Promise<BoardCheck> => {
       if (!boxUrl) throw new Error('투표함 주소를 불러오지 못했어요.');
@@ -57,7 +63,7 @@ export function useBoardCheck(electionId: string, boxUrl: string | undefined) {
       const out = await runBoardJobAsync({
         kind: 'verify',
         board,
-        expect: { electionId, result: result ?? undefined },
+        expect: { electionId, election, result: result ?? undefined },
       });
       if (out.kind === 'verify') return { ...out.report, result };
       return {

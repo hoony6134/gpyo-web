@@ -13,7 +13,7 @@ export function BoardCheckPanel({
   label,
   note,
 }: BoardCheckPanel.Props) {
-  const check = useBoardCheck(election.id, boxUrl);
+  const check = useBoardCheck(election.id, boxUrl, election);
   const report = check.data;
 
   return (
@@ -21,6 +21,10 @@ export function BoardCheckPanel({
       {report?.ok && (
         <ul className="m-0 flex list-none flex-col p-0">
           {[
+            {
+              title: '내가 아는 선거의 게시판이에요',
+              desc: '투표권 발급 키, 개표 위원 키, 문항이 이 앱이 받은 선거 정보와 같아요.',
+            },
             {
               title: '표가 지워지거나 바뀌지 않았어요',
               desc: `투표함 기록 ${formatNumber(report.entries)}건이 순서대로 이어져 있어요.`,

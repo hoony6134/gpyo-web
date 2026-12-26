@@ -17,6 +17,7 @@ export {
   type ElectionJson,
   type ElectionResult,
   type ElectionRules,
+  type ElectionSeal,
   type ElectionStatus,
   type ElectionSummary,
   type ElectionVisibility,

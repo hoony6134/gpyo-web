@@ -30,6 +30,7 @@ import {
   rankingToPick,
   useBallotDraft,
   useElection,
+  useElectionSeal,
   useLocalVote,
 } from '@/features/election/viewmodels';
 
@@ -39,8 +40,13 @@ export function BallotPage({ id }: BallotPage.Props) {
   const query = useElection(id);
   const local = useLocalVote(id);
   const detail = query.data;
+  const seal = useElectionSeal(detail);
 
   if (!detail) return <QueryState loading={query.isPending} error={query.error} />;
+  // 표를 잠글 키를 믿을 수 없으면 고르는 화면을 열지 않는다. 까닭은 선거 안내에 보인다.
+  if (!isOpenBallot(detail) && seal.isPending) return <QueryState loading />;
+  if (!isOpenBallot(detail) && (!seal.data || seal.data.problem))
+    return <Navigate to="/elections/$id" params={{ id }} replace />;
   // 투표권이 없거나 투표 중이 아니면 선거 안내로 돌려보낸다
   // 기명투표는 투표권 없이 명부에 있는 사람이 바로 고른다
   const mayVote = isOpenBallot(detail) ? detail.me.eligible : !!local.token;

@@ -263,6 +263,10 @@ export function useTrusteeDecrypt(info: ElectionInfo | undefined, vault: KeyVaul
       if (out.kind !== 'inspect')
         throw new Error(out.kind === 'error' ? out.reason : '게시판을 확인하지 못했어요.');
       const got = out.inspection;
+      if (info.publicKey && info.publicKey.toLowerCase() !== got.electionKey)
+        throw new Error(
+          '서버가 알려 준 선거 공개키가 게시판의 선거 정보에서 다시 계산한 값과 달라요. 복호화하지 않았어요.',
+        );
       if (got.entries !== closing.entries || got.head !== closing.head)
         throw new Error(
           `내려받은 게시판(기록 ${got.entries}건)이 마감 공고(기록 ${closing.entries}건)와 달라요. 복호화하지 않았어요. 관리자와 다른 위원에게 알려 주세요.`,

@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+
 import { useQueries, useQuery } from '@tanstack/react-query';
 
 import { isHttpError } from '@/common/lib';
@@ -7,9 +9,11 @@ import {
   type ElectionJson,
   type ElectionSummary,
   type Turnout,
+  canonicalJson,
+  sealElection,
 } from '@/features/election/models';
 
-import { elections } from './clients';
+import { elections, pins } from './clients';
 import { phaseOf } from './election-view';
 
 const noRetryOn4xx = (count: number, e: unknown) =>
@@ -50,6 +54,26 @@ export function useElection(id: string, enabled = true) {
     },
     retry: noRetryOn4xx,
     enabled,
+  });
+}
+
+/**
+ * 선거 공개키와 선거 지문. 서버가 따로 준 글자가 아니라, 표를 잠그는 데 쓰는 선거 정의에서 이 기기가 계산한다.
+ * 키 방식과 상관없이 유권자와 개표 위원에게 보여 주고, problem 이 있으면 투표와 복호화를 막는다.
+ * 기명투표(암호화하지 않는다)와 확정 전의 선거에는 없다.
+ */
+export function useElectionSeal(
+  info: Pick<ElectionInfo, 'id' | 'election' | 'publicKey' | 'ballotType'> | undefined,
+) {
+  const election = info && info.ballotType !== 'OPEN' ? info.election : null;
+  const text = useMemo(() => (election ? canonicalJson(election) : null), [election]);
+  return useQuery({
+    queryKey: ['seal', info?.id, info?.publicKey ?? null, text],
+    queryFn: () => sealElection(election!, info?.publicKey, pins),
+    enabled: !!election,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
   });
 }
 
