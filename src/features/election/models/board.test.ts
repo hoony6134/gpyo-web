@@ -14,7 +14,14 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { bytesToHex } from '@/common/utils';
 
-import { canonicalJson, decryptShare, electionMismatch, inspectBoard, runBoardJob } from './board';
+import {
+  canonicalJson,
+  decryptShare,
+  electionMismatch,
+  findMyBallot,
+  inspectBoard,
+  runBoardJob,
+} from './board';
 import { type BoardJson, type ElectionJson } from './types';
 import { prepareBallot } from './vote';
 
@@ -23,26 +30,33 @@ let election: ElectionJson;
 let secrets: string[];
 let board: BoardJson;
 
-/** 발급 키로 서명한 투표권으로 표 한 장을 만들어 게시판 끝에 붙인다 */
-function cast(to: BoardJson, pick: number) {
+/** 발급 키로 서명한 투표권 */
+function issue(e: ElectionJson) {
   const token = newToken();
-  const pk = issuerKey(to.election);
-  const msg = tokenMessage(to.election.id, token);
+  const pk = issuerKey(e);
+  const msg = tokenMessage(e.id, token);
   const { blinded, inv } = blindToken.blind(pk, msg);
   const signature = bytesToHex(
     blindToken.finalize(pk, msg, blindToken.blindSign(issuer, blinded), inv),
   );
-  const { ballot } = prepareBallot(to.election, { token, signature }, [pick]);
+  return { token, signature };
+}
+
+/** 표 한 장을 만들어 게시판 끝에 붙인다. 투표권을 주면 그 투표권으로 다시 낸다. */
+function cast(to: BoardJson, pick: number, voter = issue(to.election)): EntryJson {
+  const { ballot } = prepareBallot(to.election, voter, [pick]);
   const receipt = receiptOf(ballot);
   const prev = to.entries.at(-1)?.chainHash ?? genesisOf(to.election);
-  to.entries.push({
-    token,
-    signature,
+  const revision = to.entries.filter((e) => e.token === voter.token).length;
+  const entry = {
+    ...voter,
     ballot,
-    revision: 0,
+    revision,
     receipt,
-    chainHash: chainNext(prev, token, 0, receipt),
-  });
+    chainHash: chainNext(prev, voter.token, revision, receipt),
+  };
+  to.entries.push(entry);
+  return entry;
 }
 
 /** 투표함이 표 하나만 남기고 체인을 다시 계산한 게시판 */
@@ -152,5 +166,81 @@ describe('개표 위원의 게시판 확인 (전원 방식)', () => {
       election,
     });
     expect(ok.kind).toBe('decrypt');
+  });
+});
+
+describe('내 표가 집계에 들어가는지 게시판에서 직접 확인하기', () => {
+  it('내 투표권의 마지막 기록이 내 표면 COUNTED, 받아 둔 체인 값과도 견준다', () => {
+    const mine = board.entries[2];
+    expect(findMyBallot(board, election, mine, boardHead(board))).toMatchObject({
+      status: 'COUNTED',
+      index: 2,
+      revision: 0,
+      chainMatches: true,
+      closingMatches: true,
+      entries: 5,
+      tallied: false,
+    });
+    // 검증 코드만 아는 경우
+    expect(findMyBallot(board, election, { receipt: mine.receipt })).toMatchObject({
+      status: 'COUNTED',
+      chainMatches: null,
+      closingMatches: null,
+    });
+  });
+
+  it('투표함이 내 표를 넣지 않았으면 조회에 뭐라고 답하든 MISSING', () => {
+    const mine = board.entries[3];
+    const dropped: BoardJson = { ...board, entries: [] };
+    for (const e of board.entries.filter((e) => e !== mine)) {
+      const prev = dropped.entries.at(-1)?.chainHash ?? genesisOf(election);
+      dropped.entries.push({ ...e, chainHash: chainNext(prev, e.token, 0, e.receipt) });
+    }
+    // 표를 뺀 게시판도 그 자체로는 검증을 통과한다
+    expect(inspectBoard(dropped, election)).toMatchObject({ entries: 4 });
+    expect(findMyBallot(dropped, election, mine)).toMatchObject({ status: 'MISSING', entries: 4 });
+    // 마감 공고와 견주면 게시판이 줄어든 것도 드러난다
+    expect(findMyBallot(dropped, election, mine, boardHead(board)).closingMatches).toBe(false);
+  });
+
+  it('내 표 앞의 기록이 바뀌어 체인 값이 달라지면 알려 준다', () => {
+    const mine = board.entries[4];
+    const rewritten: BoardJson = { ...board, entries: [] };
+    for (const e of board.entries.slice(1)) {
+      const prev = rewritten.entries.at(-1)?.chainHash ?? genesisOf(election);
+      rewritten.entries.push({ ...e, chainHash: chainNext(prev, e.token, 0, e.receipt) });
+    }
+    expect(findMyBallot(rewritten, election, mine)).toMatchObject({
+      status: 'COUNTED',
+      chainMatches: false,
+    });
+  });
+
+  it('같은 투표권으로 나중에 낸 표가 있으면 SUPERSEDED', () => {
+    const revote = { ...election, allowRevote: true };
+    const b: BoardJson = { format: 'gpyo-board/v1', election: revote, entries: [], tally: null };
+    const voter = issue(revote);
+    const first = cast(b, 0, voter);
+    cast(b, 2);
+    const second = cast(b, 1, voter);
+    expect(findMyBallot(b, revote, first)).toMatchObject({
+      status: 'SUPERSEDED',
+      index: 0,
+      latest: { index: 2, revision: 1, receipt: second.receipt },
+    });
+    expect(findMyBallot(b, revote, second)).toMatchObject({ status: 'COUNTED', revision: 1 });
+    expect(runBoardJob({ kind: 'ballot', board: b, election: revote, mine: first })).toMatchObject({
+      kind: 'ballot',
+      status: { status: 'SUPERSEDED' },
+    });
+  });
+
+  it('검증을 통과하지 못하는 게시판이나 다른 선거의 게시판에서는 찾지 않는다', () => {
+    const mine = board.entries[0];
+    const broken = { ...board, entries: board.entries.slice(1) };
+    expect(() => findMyBallot(broken, election, mine)).toThrow();
+    expect(() => findMyBallot(board, { ...election, allowRevote: true }, mine)).toThrow(
+      '내가 아는 선거와 달라요',
+    );
   });
 });

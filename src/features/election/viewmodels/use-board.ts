@@ -6,7 +6,10 @@ import {
   type BoardJob,
   type BoardJobResult,
   type BoardReport,
+  type ElectionDetail,
   type ElectionResult,
+  type MyBallot,
+  type MyBallotStatus,
   resolveBoxUrl,
   runBoardJob,
 } from '@/features/election/models';
@@ -77,13 +80,35 @@ export function useBoardDownload(electionId: string, boxUrl: string | undefined)
   });
 }
 
-/** 검증 코드가 게시판에 있는지 투표함에 묻는다. */
-export function useReceiptLookup(electionId: string, boxUrl: string | undefined) {
+/**
+ * 내 표가 집계에 들어가는지 확인한다. 투표함에 "있느냐"고 묻지 않고(답을 믿을 수밖에 없다), 게시판을 내려받아
+ * 이 브라우저에서 검증한 다음 내 검증 코드의 기록과 그 투표권의 마지막 기록을 직접 찾는다.
+ * 제출할 때 받아 둔 revision 과 체인 값이 있으면 함께 견준다.
+ */
+export function useMyBallotCheck(
+  detail: Pick<ElectionDetail, 'election' | 'boxUrl' | 'closing'> | undefined,
+) {
   return useMutation({
-    mutationFn: async (receipt: string) => {
-      if (!boxUrl) throw new Error('투표함 주소를 불러오지 못했어요.');
-      if (!/^[0-9a-f]{64}$/.test(receipt)) throw new Error('검증 코드는 16진수 64자예요.');
-      return box.findReceipt(resolveBoxUrl(boxUrl, env.boxBaseUrl), electionId, receipt);
+    mutationFn: async (mine: MyBallot): Promise<MyBallotStatus> => {
+      if (!detail) throw new Error('선거 정보를 불러오지 못했어요.');
+      if (!/^[0-9a-f]{64}$/.test(mine.receipt)) throw new Error('검증 코드는 16진수 64자예요.');
+      const board = await fetchBoard(detail.boxUrl, detail.election.id);
+      const out = await runBoardJobAsync({
+        kind: 'ballot',
+        board,
+        election: detail.election,
+        mine,
+        closing: detail.closing
+          ? { entries: detail.closing.entries, head: detail.closing.head }
+          : null,
+      });
+      if (out.kind !== 'ballot')
+        throw new Error(
+          out.kind === 'error'
+            ? `게시판이 검증을 통과하지 못했어요. ${out.reason}`
+            : '검증을 실행하지 못했어요.',
+        );
+      return out.status;
     },
   });
 }

@@ -5,6 +5,7 @@ import { Link, Navigate } from '@tanstack/react-router';
 import {
   BottomCta,
   InfoRow,
+  Notice,
   PageLead,
   PageTitle,
   VoterShell,
@@ -14,11 +15,12 @@ import {
 import { errorMessage } from '@/common/lib';
 import { formatDateTime, formatReceipt, saveReceiptImage } from '@/common/utils';
 import {
+  ballotStatusView,
   isOpenBallot,
   useElection,
   useLocalVote,
+  useMyBallotCheck,
   useMyOpenBallot,
-  useReceiptLookup,
 } from '@/features/election/viewmodels';
 
 import { QueryState } from '../components';
@@ -31,12 +33,13 @@ export function DonePage({ id }: DonePage.Props) {
   const { receipt } = useLocalVote(id);
   const openBallot = isOpenBallot(detail);
   const mine = useMyOpenBallot(id, openBallot);
-  const lookup = useReceiptLookup(id, detail?.boxUrl);
+  const lookup = useMyBallotCheck(detail);
   const { mutate, isIdle } = lookup;
+  const state = lookup.data ? ballotStatusView(lookup.data) : null;
 
-  // 투표함에 정말 들어갔는지 한 번 더 묻는다
+  // 투표함의 대답을 믿지 않고, 게시판을 내려받아 검증한 뒤 내 표를 직접 찾는다
   useEffect(() => {
-    if (detail && !openBallot && receipt && isIdle) mutate(receipt.receipt);
+    if (detail && !openBallot && receipt && isIdle) mutate(receipt);
   }, [detail, openBallot, receipt, isIdle, mutate]);
 
   if (!detail) return <QueryState loading={query.isPending} error={query.error} />;
@@ -118,14 +121,26 @@ export function DonePage({ id }: DonePage.Props) {
       <div className="mt-5 flex flex-col gap-4">
         <InfoRow label="선거">{detail.election.title}</InfoRow>
         <InfoRow label="제출 확인">
-          {lookup.data?.found ? (
-            <span className="text-positive">투표함 등록 완료</span>
+          {state ? (
+            <span
+              className={
+                state.tone === 'positive'
+                  ? 'text-positive'
+                  : state.tone === 'warning'
+                    ? 'text-warning'
+                    : 'text-negative'
+              }
+            >
+              {state.label}
+            </span>
           ) : lookup.isPending || lookup.isIdle ? (
-            <span className="text-ink-2">확인하는 중</span>
+            <span className="text-ink-2">게시판을 검증하는 중</span>
           ) : (
             <span className="text-warning">확인하지 못했어요</span>
           )}
         </InfoRow>
+        {state && state.tone !== 'positive' && <Notice tone={state.tone}>{state.text}</Notice>}
+        {lookup.isError && <Notice tone="warning">{errorMessage(lookup.error)}</Notice>}
       </div>
 
       <BottomCta>

@@ -27,6 +27,8 @@ export {
   type RankedReport,
   type RankedRoundReport,
   type Milestone,
+  type MyBallot,
+  type MyBallotStatus,
   type ShareJson,
   type StoredReceipt,
   type Turnout,

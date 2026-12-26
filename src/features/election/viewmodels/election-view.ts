@@ -9,6 +9,7 @@ import {
   type KeyModeInfo,
   type Material,
   type Milestone,
+  type MyBallotStatus,
   type ResultOutcome,
   type Turnout,
   type TurnoutMilestone,
@@ -381,6 +382,50 @@ export const isThreshold = (mode: KeyModeInfo | null | undefined): boolean =>
 /** 16진 글자를 네 자씩 끊어 읽기 쉽게 한다 */
 export const groupHex = (hex: string, size = 4): string =>
   (hex.match(new RegExp(`.{1,${size}}`, 'g')) ?? []).join(' ');
+
+export type BallotStatusView = {
+  tone: 'positive' | 'warning' | 'negative';
+  /** 한 줄로 줄인 상태 */
+  label: string;
+  /** 풀어 쓴 설명 */
+  text: string;
+};
+
+/** 게시판에서 직접 확인한 내 표의 상태를 사람이 읽는 말로 옮긴다. */
+export function ballotStatusView(s: MyBallotStatus): BallotStatusView {
+  const n = s.entries.toLocaleString('ko-KR');
+  if (s.closingMatches === false)
+    return {
+      tone: 'negative',
+      label: '게시판이 마감 공고와 달라요',
+      text: `내려받은 게시판(기록 ${n}건)이 마감 공고와 달라요. 관리자에게 알려 주세요.`,
+    };
+  if (s.status === 'MISSING')
+    return {
+      tone: 'negative',
+      label: '게시판에 없어요',
+      text: `게시판 기록 ${n}건을 모두 검증했지만 이 검증 코드의 표가 없어요. 코드와 선거를 다시 확인하고, 맞다면 관리자에게 알려 주세요.`,
+    };
+  if (s.chainMatches === false)
+    return {
+      tone: 'negative',
+      label: '기록이 바뀌었어요',
+      text: '이 검증 코드의 표는 게시판에 있지만, 제출할 때 받아 둔 체인 값과 달라요. 게시판 기록이 바뀌었을 수 있어요. 관리자에게 알려 주세요.',
+    };
+  if (s.status === 'SUPERSEDED')
+    return {
+      tone: 'warning',
+      label: '나중에 낸 표가 있어요',
+      text: '이 검증 코드의 표는 게시판에 있지만, 같은 투표권으로 나중에 낸 표가 있어요. 집계에는 나중 표가 들어가요. 내가 다시 투표한 것이 아니라면 관리자에게 알려 주세요.',
+    };
+  return {
+    tone: 'positive',
+    label: s.tallied ? '집계에 들어갔어요' : '게시판에서 확인했어요',
+    text: s.tallied
+      ? `게시판 기록 ${n}건과 개표 기록을 검증했어요. 이 검증 코드의 표가 집계에 들어갔어요.`
+      : `게시판 기록 ${n}건을 검증했어요. 이 검증 코드의 표가 ${(s.index + 1).toLocaleString('ko-KR')}번째 기록으로 들어 있고, 지금대로면 집계에 들어가요.`,
+  };
+}
 
 /** 사람이 적거나 붙여 넣은 16진 값에서 띄어쓰기를 없애고 소문자로 맞춘다 */
 export const normalizeHex = (text: string): string => text.replace(/[\s-]+/g, '').toLowerCase();

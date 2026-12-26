@@ -16,6 +16,7 @@ import { env, errorMessage } from '@/common/lib';
 import { cn, formatReceipt, normalizeReceipt } from '@/common/utils';
 import {
   type ElectionSummary,
+  ballotStatusView,
   boardRecordNote,
   localReceiptOf,
   isOpenBallot,
@@ -23,7 +24,7 @@ import {
   useBoardDownload,
   useElection,
   useElections,
-  useReceiptLookup,
+  useMyBallotCheck,
   visibilityOf,
 } from '@/features/election/viewmodels';
 
@@ -72,28 +73,37 @@ function VerifyElection({
   const detail = useElection(id).data;
   const stored = localReceiptOf(id);
   const [code, setCode] = useState(stored ? formatReceipt(stored.receipt) : '');
-  const lookup = useReceiptLookup(id, detail?.boxUrl);
+  const lookup = useMyBallotCheck(detail);
+  const state = lookup.data ? ballotStatusView(lookup.data) : null;
   const download = useBoardDownload(id, detail?.boxUrl);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    lookup.mutate(normalizeReceipt(code));
+    const receipt = normalizeReceipt(code);
+    // 이 기기에 남아 있는 내 검증 코드라면 제출할 때 받아 둔 revision 과 체인 값도 함께 견준다
+    lookup.mutate(stored?.receipt === receipt ? stored : { receipt });
   };
 
   return (
     <>
       <PageTitle className="mt-2">
-        {lookup.data?.found ? (
+        {lookup.data?.status === 'COUNTED' && state?.tone === 'positive' ? (
           <>
-            내 표가 투표함에
+            내 표가 게시판에
             <br />
             들어 있어요
           </>
-        ) : lookup.data ? (
+        ) : lookup.data?.status === 'MISSING' ? (
           <>
             이 코드의 표를
             <br />
             찾지 못했어요
+          </>
+        ) : lookup.data ? (
+          <>
+            내 표를 다시
+            <br />
+            확인해 주세요
           </>
         ) : (
           <>
@@ -144,14 +154,9 @@ function VerifyElection({
           placeholder="투표를 마쳤을 때 받은 코드"
           className="bg-bg text-ink mt-2 box-border w-full resize-none rounded-[14px] border-0 px-4 py-3.5 text-[17px] leading-[26px] font-semibold"
         />
-        {lookup.data?.found && (
-          <Notice tone="positive" className="mt-3">
-            {summary.title}의 공개 투표함에 이 코드의 표가 들어 있어요.
-          </Notice>
-        )}
-        {lookup.data && !lookup.data.found && (
-          <Notice tone="warning" className="mt-3">
-            {summary.title}의 투표함에 이 코드가 없어요. 코드와 선거를 다시 확인해 주세요.
+        {state && (
+          <Notice tone={state.tone} className="mt-3">
+            {summary.title}: {state.text}
           </Notice>
         )}
         {lookup.isError && (
@@ -165,7 +170,7 @@ function VerifyElection({
           className="mt-3"
           disabled={lookup.isPending || !detail || normalizeReceipt(code).length === 0}
         >
-          {lookup.isPending ? '확인하는 중' : '확인하기'}
+          {lookup.isPending ? '게시판을 검증하는 중' : '확인하기'}
         </Button>
       </form>
 
