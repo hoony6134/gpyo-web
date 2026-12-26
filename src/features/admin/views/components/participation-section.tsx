@@ -90,12 +90,22 @@ export function ParticipationAccessRequest({
   );
 }
 
+/** 투표가 끝난 뒤에만 보기로 한 선거에서, 아직 볼 수 없다는 안내. 눌러도 거절될 단추는 내지 않는다. */
+export function ParticipationHeld({ closesAt }: { closesAt: string }) {
+  return (
+    <Notice>
+      투표가 끝난 뒤에만 볼 수 있게 정한 선거예요. {formatDateTime(closesAt)}에 투표가 끝나면 여기서
+      볼 수 있어요.
+    </Notice>
+  );
+}
+
 /**
  * 참여 현황: 선거인마다 투표권을 받았는지(기명투표는 투표했는지).
  * 민감한 명단이라 누를 때만 불러오고, 볼 때마다 감사 기록에 남는다. 표의 내용과는 이어지지 않는다.
  * 승인자 수를 정해 둔 선거에서는 열람을 요청하고, 다른 관리자가 승인한 뒤 24시간 동안 본다.
  */
-export function ParticipationSection({ id }: { id: string }) {
+export function ParticipationSection({ id, heldUntil }: ParticipationSection.Props) {
   const [opened, setOpened] = useState(false);
   const [filter, setFilter] = useState<ParticipationFilter>('pending');
   const [q, setQ] = useState('');
@@ -103,10 +113,10 @@ export function ParticipationSection({ id }: { id: string }) {
   const [full, setFull] = useState(false);
   const [asking, setAsking] = useState(false);
   const search = useSettled(q.trim());
-  const page = useParticipation(id, { filter, q: search, offset }, opened);
+  const page = useParticipation(id, { filter, q: search, offset }, opened && !heldUntil);
   const exporter = useParticipationExport(id);
   const locked = page.isError && needsParticipationApproval(page.error);
-  const data = page.data;
+  const data = heldUntil ? undefined : page.data;
   const words = data ? participationWords(data.basis) : null;
   const shown = (studentId: string) => (full ? studentId : maskStudentId(studentId));
   const pick = (next: ParticipationFilter) => {
@@ -131,7 +141,8 @@ export function ParticipationSection({ id }: { id: string }) {
         조건으로 몇 명을 봤는지 감사 기록에 남아요. 누가 무엇을 골랐는지는 여기서도 알 수 없어요.
       </p>
 
-      {!opened && (
+      {heldUntil && <ParticipationHeld closesAt={heldUntil} />}
+      {!heldUntil && !opened && (
         <Button
           size="sm"
           variant="secondary"
@@ -141,10 +152,12 @@ export function ParticipationSection({ id }: { id: string }) {
           참여 현황 보기
         </Button>
       )}
-      {opened && page.isPending && <Skeleton className="h-5 w-3/5" />}
-      {page.isError && !locked && <Notice tone="negative">{errorMessage(page.error)}</Notice>}
+      {!heldUntil && opened && page.isPending && <Skeleton className="h-5 w-3/5" />}
+      {!heldUntil && page.isError && !locked && (
+        <Notice tone="negative">{errorMessage(page.error)}</Notice>
+      )}
 
-      {locked && (
+      {!heldUntil && locked && (
         <ParticipationAccessRequest id={id} error={page.error} onRetry={() => page.refetch()} />
       )}
 
@@ -256,4 +269,12 @@ export function ParticipationSection({ id }: { id: string }) {
       />
     </Card>
   );
+}
+
+export namespace ParticipationSection {
+  export type Props = {
+    id: string;
+    /** 투표가 끝난 뒤에만 보기로 했고 아직 투표 중이면 그 종료 시각 */
+    heldUntil?: string;
+  };
 }

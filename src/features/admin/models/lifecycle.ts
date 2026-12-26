@@ -7,12 +7,14 @@ import { type GrantItem, type UserRef } from './types';
 
 /** 다자 승인을 걸 수 있는 행위 */
 export const APPROVAL_KINDS = [
+  'FREEZE',
   'MANUAL_APPROVAL',
   'ROSTER_CHANGE_AFTER_FREEZE',
   'EXTEND',
   'EARLY_CLOSE',
   'CANCEL',
   'CLOSE_UNOPENED',
+  'FORCE_TALLY',
   'INVALIDATE',
   'EXPORT_VOTER_LIST',
 ] as const;
@@ -213,16 +215,21 @@ export type MarkParticipantsInput = {
 
 /** 실행을 요청할 행위와 그 입력 */
 export type ActionInput =
-  | { kind: 'EARLY_CLOSE'; reason?: string }
+  | { kind: 'FREEZE' | 'EARLY_CLOSE'; reason?: string }
   | { kind: 'EXTEND'; reason: string; closesAt: string }
-  | { kind: 'CANCEL' | 'CLOSE_UNOPENED' | 'INVALIDATE' | 'EXPORT_VOTER_LIST'; reason: string }
+  | {
+      kind: 'CANCEL' | 'CLOSE_UNOPENED' | 'FORCE_TALLY' | 'INVALIDATE' | 'EXPORT_VOTER_LIST';
+      reason: string;
+    }
   | { kind: 'ROSTER_CHANGE_AFTER_FREEZE'; reason: string; studentId: string };
 
 const actionPath: Record<ActionKind, string> = {
+  FREEZE: 'freeze',
   EARLY_CLOSE: 'close',
   EXTEND: 'extend',
   CANCEL: 'cancel',
   CLOSE_UNOPENED: 'close-unopened',
+  FORCE_TALLY: 'tally/force',
   INVALIDATE: 'invalidate',
   EXPORT_VOTER_LIST: 'voter-list',
   ROSTER_CHANGE_AFTER_FREEZE: 'electorate/exclude',

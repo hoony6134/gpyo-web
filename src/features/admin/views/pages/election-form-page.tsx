@@ -394,7 +394,7 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
             <SectionTitle className="pt-4 pb-1">개표 기준과 연장</SectionTitle>
             <SettingRow
               title="개표 기준"
-              description="기준을 두면 투표율이 거기에 못 미칠 때 표를 열지 않아요. 두지 않으면 투표율과 상관없이 개표해요."
+              description="기준을 두면 투표율이 거기에 못 미칠 때 표를 열지 않아요. 그래도 열어야 할 때는 선거 관리자가 이유를 적고 강제로 개표할 수 있고, 그 사실은 결과에 나와요. 두지 않으면 투표율과 상관없이 개표해요."
             >
               {form.quorumEnabled && (
                 <ChipNumber
@@ -632,6 +632,17 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
                 />
               </SettingRow>
             )}
+            <SettingRow
+              title={openElectorate ? '투표 중에도 참여자 보기' : '투표 중에도 참여 현황 보기'}
+              description="끄면 투표가 끝난 뒤에만 볼 수 있어요. 투표 중에 누가 아직 투표하지 않았는지 알 수 없게 하려면 꺼 주세요."
+            >
+              <Switch
+                label="투표 중에도 보기"
+                checked={(openElectorate || form.voterListEnabled) && form.voterListWhileOpen}
+                disabled={!openElectorate && !form.voterListEnabled}
+                onChange={(v) => set('voterListWhileOpen', v)}
+              />
+            </SettingRow>
           </Card>
 
           <Card tone="admin" as="section" className="px-6 py-2">
@@ -640,8 +651,8 @@ export function ElectionFormPage({ orgIds, edit }: ElectionFormPage.Props) {
               민감한 일을 한 사람이 혼자 처리하지 못하게 해요. 요청한 사람 말고 몇 명이 더 승인해야
               실행할지 정해 주세요. 0명이면 혼자 처리해요. 확정한 뒤에는 바꿀 수 없어요.
             </p>
-            {approvalGroupsFor(form.electorateMode).map((g) => (
-              <SettingRow key={g.key} title={g.label}>
+            {approvalGroupsFor(form.electorateMode, form.quorumEnabled).map((g) => (
+              <SettingRow key={g.key} title={g.label} description={g.description}>
                 <ChipNumber
                   label={`${g.label}에 필요한 다른 승인자 수`}
                   value={form.approvals[g.key]}

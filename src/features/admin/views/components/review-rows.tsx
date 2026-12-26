@@ -145,12 +145,21 @@ export namespace PendingRow {
 
 export function DecidedRow({ item }: { item: ReviewItem }) {
   const approved = item.status === 'APPROVED';
+  // 심사하기 전에 선거가 끝나서 닫힌 신청은 반려가 아니다
+  const closed = item.status === 'CLOSED';
   return (
     <li className="border-line flex flex-col gap-1.5 border-b py-3.5 last:border-b-0 last:pb-1">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <Applicant item={item} />
-        <Pill tone={approved ? 'positive' : 'negative'}>{approved ? '승인' : '반려'}</Pill>
+        <Pill tone={approved ? 'positive' : closed ? 'neutral' : 'negative'}>
+          {approved ? '승인' : closed ? '처리하지 않음' : '반려'}
+        </Pill>
       </div>
+      {closed && (
+        <span className="text-sm leading-5">
+          심사하기 전에 선거가 끝나서 처리하지 않고 닫았어요.
+        </span>
+      )}
       {item.note && (
         <span className="text-sm leading-5 break-words whitespace-pre-wrap">{item.note}</span>
       )}

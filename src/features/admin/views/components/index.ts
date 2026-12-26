@@ -1,4 +1,5 @@
 export * from './admin-table';
+export * from './election-address';
 export * from './electorate-fields';
 export * from './house-import-card';
 export * from './keygen-status';

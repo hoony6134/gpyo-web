@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   actionKindLabel,
+  actionNote,
   actionTitle,
   changeSummary,
   electionCan,
@@ -9,6 +10,7 @@ import {
   lookupOf,
   markBlockedMessage,
   participationCsv,
+  participationHeld,
   participationWords,
   titleMatches,
 } from './use-lifecycle';
@@ -61,6 +63,9 @@ describe('연장할 수 있는 범위', () => {
     expect(why({ status: 'TALLIED' })).toContain('투표 중이거나');
     expect(why({})).toBeNull();
     expect(why({ status: 'CLOSED' })).toBeNull();
+    expect(
+      why({ status: 'CLOSED', forcedTally: { decidedAt: '2027-01-14T13:00:00Z', reason: '사유' } }),
+    ).toContain('강제로 개표하기로 한');
   });
 
   it('한 번에 처음 정한 투표 기간만큼까지, 지금의 종료 시각 뒤로 늘린다', () => {
@@ -97,6 +102,25 @@ describe('연장할 수 있는 범위', () => {
       now,
     );
     expect(w.allowed && w.max.toISOString()).toBe('2027-01-14T13:30:00.000Z');
+  });
+});
+
+describe('승인하기 전에 알아야 할 것', () => {
+  it('확정과 강제 개표의 요청에만, 기다리는 동안에만 붙는다', () => {
+    expect(actionNote({ kind: 'FREEZE', status: 'PENDING' })).toContain('초안이 바뀌면');
+    expect(actionNote({ kind: 'FORCE_TALLY', status: 'PENDING' })).toContain('기준에 못 미쳤');
+    expect(actionNote({ kind: 'FORCE_TALLY', status: 'EXECUTED' })).toBeNull();
+    expect(actionNote({ kind: 'CANCEL', status: 'PENDING' })).toBeNull();
+  });
+});
+
+describe('참여 현황을 투표가 끝난 뒤에만 보는 선거', () => {
+  it('껐고 투표 중일 때만 막고, 값이 없는 옛 선거는 막지 않는다', () => {
+    const rules = { voterList: { whileOpen: false } };
+    expect(participationHeld({ status: 'OPEN', rules })).toBe(true);
+    expect(participationHeld({ status: 'CLOSED', rules })).toBe(false);
+    expect(participationHeld({ status: 'OPEN', rules: { voterList: {} } })).toBe(false);
+    expect(participationHeld({ status: 'OPEN', rules: {} })).toBe(false);
   });
 });
 

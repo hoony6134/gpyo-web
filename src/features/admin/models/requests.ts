@@ -1,7 +1,8 @@
 // 수동 승인(이의신청 심사). gpyo-docs/API.md "이의신청과 수동 승인".
 import { type ApiClient } from '@/common/lib';
 
-export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+/** CLOSED: 심사하기 전에 선거가 취소되거나 끝나서 처리하지 않은 신청. 반려가 아니다 */
+export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CLOSED';
 
 /** 심사함의 한 줄 */
 export type ReviewItem = {

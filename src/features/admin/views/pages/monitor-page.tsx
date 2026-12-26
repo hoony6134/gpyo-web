@@ -20,16 +20,20 @@ import {
 import { errorMessage } from '@/common/lib';
 import { cn, formatDateTime, formatNumber, formatPct } from '@/common/utils';
 import {
+  ACTION_REASON_MAX,
   type ElectionCan,
+  approversNeeded,
   keygenStepsDone,
   useAdminStatus,
   titleMatches,
   useAssignTrustees,
   useDeleteDraft,
-  useElectionAction,
+  useElectionActions,
+  useLifecycleAction,
 } from '@/features/admin/viewmodels';
 import {
   type ElectionStatus,
+  ForcedTallyNotice,
   MilestoneList,
   endedNotice,
   isOpenElectorate,
@@ -60,10 +64,12 @@ const count = (n: number | null | undefined) => (n == null ? '—' : formatNumbe
 
 export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
   const statusQuery = useAdminStatus(id);
-  const action = useElectionAction(id);
+  const freeze = useLifecycleAction(id);
+  const actions = useElectionActions(id, can.actions);
   const assign = useAssignTrustees(id);
   const [studentIds, setStudentIds] = useState('');
   const [freezing, setFreezing] = useState(false);
+  const [freezeNote, setFreezeNote] = useState('');
   const navigate = useNavigate();
   const discard = useDeleteDraft(id);
   const [discarding, setDiscarding] = useState(false);
@@ -123,6 +129,12 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
     counted !== null && electorate
       ? milestoneProgress(milestonesOf(status.rules), electorate, counted)
       : [];
+  // 확정에 다른 관리자의 승인이 필요한 초안: 지금은 요청만 남고, 승인이 차면 그때 확정된다
+  const freezeNeed = draft ? approversNeeded(status, 'FREEZE') : 0;
+  const freezeWaiting = draft
+    ? (actions.data ?? []).find((a) => a.kind === 'FREEZE' && a.status === 'PENDING')
+    : undefined;
+  const forced = status.forcedTally ?? null;
   const closeDiscard = () => {
     setDiscarding(false);
     setTypedTitle('');
@@ -140,11 +152,13 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
         }
         title={
           // 마감했지만 개표 기준에 못 미쳤으면 개표가 아니라 연장이나 미개표 종결이 다음 일이다
-          state === 'CLOSED' && status.quorumMet === false
+          state === 'CLOSED' && status.quorumMet === false && !forced
             ? '개표 기준에 못 미쳤어요'
-            : draft && openBallot
-              ? '설정을 확인하고 확정해 주세요'
-              : (headline[state] ?? badge.label)
+            : freezeWaiting
+              ? '확정 승인을 기다리고 있어요'
+              : draft && openBallot
+                ? '설정을 확인하고 확정해 주세요'
+                : (headline[state] ?? badge.label)
         }
         actions={
           <>
@@ -164,7 +178,8 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
         }
       />
       {statusQuery.isError && <Notice tone="negative">{errorMessage(statusQuery.error)}</Notice>}
-      {action.isError && <Notice tone="negative">{errorMessage(action.error)}</Notice>}
+      {freeze.isError && <Notice tone="negative">{errorMessage(freeze.error)}</Notice>}
+      <ForcedTallyNotice forced={forced} status={state} quorumPct={quorum} />
       {ended && (
         <Notice tone="warning">
           {ended.lead}
@@ -398,19 +413,34 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
 
           <Card tone="admin" as="section" className="flex flex-col gap-3">
             <SectionTitle>다음 단계</SectionTitle>
-            {draft && can.freeze && (
+            {freezeWaiting && (
+              <Notice tone="accent">
+                확정 요청이 승인을 기다리고 있어요. 다른 관리자{' '}
+                {freezeWaiting.requiredApprovals - freezeWaiting.approvalCount}명이 더 승인하면
+                확정돼요. 그 전에 초안이나 개표 위원을 바꾸면 요청이 끝나서 다시 요청해야 해요.
+              </Notice>
+            )}
+            {draft && can.freeze && !freezeWaiting && (
               <>
                 <Button
                   size="sm"
-                  disabled={!keysReady || action.isPending}
-                  onClick={() => setFreezing(true)}
+                  disabled={!keysReady || freeze.isPending}
+                  onClick={() => {
+                    setFreezeNote('');
+                    setFreezing(true);
+                  }}
                 >
-                  {action.isPending
-                    ? '확정하는 중'
-                    : openElectorate
-                      ? '설정 확정'
-                      : '설정과 명부 확정'}
+                  {freeze.isPending
+                    ? freezeNeed > 0
+                      ? '요청하는 중이에요'
+                      : '확정하는 중'
+                    : `${openElectorate ? '설정 확정' : '설정과 명부 확정'}${freezeNeed > 0 ? ' 요청' : ''}`}
                 </Button>
+                {freezeNeed > 0 && (
+                  <span className="text-ink-2 text-[13px] leading-[18px]">
+                    다른 관리자 {freezeNeed}명이 승인해야 확정돼요.
+                  </span>
+                )}
                 <span className="text-ink-2 text-[13px] leading-[18px]">
                   {keysReady
                     ? openElectorate
@@ -429,7 +459,7 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
               </>
             )}
             {draft && soleTrustee && <Notice tone="warning">{soleTrusteeWarning}</Notice>}
-            {draft && !can.freeze && (
+            {draft && !can.freeze && !freezeWaiting && (
               <span className="text-ink-2 text-sm">확정은 선거 관리자가 해요.</span>
             )}
             {phase === 'open' && (
@@ -455,7 +485,13 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
       </div>
       <ConfirmDialog
         open={freezing}
-        title={openElectorate ? '설정을 확정할까요?' : '설정과 명부를 확정할까요?'}
+        title={
+          freezeNeed > 0
+            ? '확정 승인을 요청할까요?'
+            : openElectorate
+              ? '설정을 확정할까요?'
+              : '설정과 명부를 확정할까요?'
+        }
         description={
           openElectorate
             ? '확정하면 문항과 규칙, 전체 학생 수를 바꿀 수 없어요. 투표가 시작되면 로그인한 사람은 누구나 한 번 투표할 수 있어요.'
@@ -465,14 +501,29 @@ export function MonitorPage({ id, userId, can }: MonitorPage.Props) {
                 ? '확정하면 문항과 규칙을 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요.'
                 : '확정하면 문항과 규칙, 개표 위원의 키를 바꿀 수 없어요. 선거인 명부는 투표가 시작되기 전까지만 고칠 수 있어요. 확정한 뒤에는 선거 안내 화면에 보이는 선거 공개키와 선거 지문을 공고해 주세요.'
         }
-        confirmLabel="확정하기"
+        confirmLabel={freezeNeed > 0 ? '요청하기' : '확정하기'}
         onCancel={() => setFreezing(false)}
         onConfirm={() => {
           setFreezing(false);
-          action.mutate('freeze');
+          freeze.mutate({ kind: 'FREEZE', reason: freezeNote });
         }}
       >
         {soleTrustee && <Notice tone="warning">{soleTrusteeWarning}</Notice>}
+        {freezeNeed > 0 && (
+          <label className="flex flex-col gap-1.5">
+            <span className="text-ink-2 text-[13px] leading-[18px]">
+              다른 관리자 {freezeNeed}명이 승인하면 그때 확정돼요. 72시간 안에 승인이 차지 않으면
+              없던 일이 돼요.
+            </span>
+            <span className="mt-1.5 text-sm font-semibold">승인할 사람에게 남길 말 (선택)</span>
+            <TextArea
+              rows={2}
+              maxLength={ACTION_REASON_MAX}
+              value={freezeNote}
+              onChange={(e) => setFreezeNote(e.target.value)}
+            />
+          </label>
+        )}
       </ConfirmDialog>
       <ConfirmDialog
         open={discarding}

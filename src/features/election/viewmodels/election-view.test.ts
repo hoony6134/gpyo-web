@@ -8,6 +8,7 @@ import {
   decisionsOf,
   electorateWord,
   endedNotice,
+  forcedTallyLine,
   groupHex,
   impactText,
   isOpenBallot,
@@ -27,6 +28,17 @@ import {
   phaseOf,
   votersToQuorum,
 } from './election-view';
+
+describe('강제로 개표한 선거를 알리는 문장', () => {
+  it('기준에 못 미쳤다는 사실을 늘 적고, 결과가 나왔는지에 따라 때를 맞춘다', () => {
+    for (const status of ['CLOSED', 'TALLIED', 'PUBLISHED', 'INVALIDATED', 'CLOSED_UNOPENED'])
+      expect(forcedTallyLine(status, 50)).toContain('개표 기준 50%에 못 미쳤지만');
+    expect(forcedTallyLine('CLOSED', 50)).toContain('강제로 개표하기로 했어요');
+    expect(forcedTallyLine('PUBLISHED', 50)).toContain('강제로 개표한 결과예요');
+    expect(forcedTallyLine('CLOSED_UNOPENED', 50)).toContain('개표하기로 했던 선거예요');
+    expect(forcedTallyLine('CLOSED', null)).toContain('개표 기준에 못 미쳤지만');
+  });
+});
 
 const policy = { kind: 'POLICY' as const, title: '정책자료집', url: 'https://example.org/p.pdf' };
 const election = { contests: [{ title: '하우스장', options: ['김하늘', '박바다', '기권'] }] };

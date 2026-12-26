@@ -3,6 +3,7 @@ export {
   type BallotType,
   type Decision,
   type Extension,
+  type ForcedTally,
   type MyOpenBallot,
   type ResultOutcome,
   type WinRuleKind,

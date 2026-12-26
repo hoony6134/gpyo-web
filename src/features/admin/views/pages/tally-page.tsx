@@ -28,6 +28,7 @@ import {
 import {
   type ElectionStatus,
   BoardCheckPanel,
+  ForcedTallyNotice,
   KeyFingerprint,
   MilestoneList,
   decisionView,
@@ -102,9 +103,12 @@ export function TallyPage({ id }: TallyPage.Props) {
     (status?.quorumMet !== undefined && status.quorumMet !== null
       ? status.quorumMet
       : pct !== null && pct >= quorum);
+  // 기준에 못 미쳤지만 강제로 개표하기로 했으면 기준을 넘은 것처럼 이어서 진행한다
+  const forced = status?.forcedTally ?? null;
+  const openable = quorumMet || !!forced;
   // 개표 기준이 있는 비밀투표는 기준 충족을 서버가 확인해 줘야 투표함이 부분 복호화를 받는다
   const needsRelease = !openBallot && quorum !== null;
-  const released = !needsRelease || !!status?.tallyReleasedAt || tallied;
+  const released = !needsRelease || !!status?.tallyReleasedAt || !!forced || tallied;
   const stored = useTallyPreview(id, tallied && can.tally);
   const decisions = decisionsOf(stored.data?.outcome);
   const errorPct =
@@ -127,11 +131,13 @@ export function TallyPage({ id }: TallyPage.Props) {
           : quorum === null
             ? `투표율은 ${formatPct(pct)}이고, 개표 기준은 두지 않았어요.`
             : !quorumMet
-              ? `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}에 못 미쳤어요. 표를 열 수 없어요.`
+              ? forced
+                ? `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}에 못 미쳤지만 강제로 개표하기로 했어요.`
+                : `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}에 못 미쳤어요. 표를 열 수 없어요.`
               : released
                 ? `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}을 넘었어요.`
                 : `투표율 ${formatPct(pct)}로 기준 ${formatPct(quorum)}을 넘었어요. 확인하면 개표 위원이 복호화를 낼 수 있어요.`,
-      state: !closed ? 'todo' : quorumMet && released ? 'done' : 'current',
+      state: !closed ? 'todo' : openable && released ? 'done' : 'current',
     },
     ...(openBallot
       ? []
@@ -141,7 +147,7 @@ export function TallyPage({ id }: TallyPage.Props) {
             desc: threshold
               ? `위원 ${trustees.length}명 중 ${required}명이 필요해요. 지금 ${submitted}명이 제출했어요.`
               : `위원 ${trustees.length}명 전원이 필요해요. 지금 ${submitted}명이 제출했어요.`,
-            state: (!closed || !quorumMet || !released
+            state: (!closed || !openable || !released
               ? 'todo'
               : allIn
                 ? 'done'
@@ -155,7 +161,7 @@ export function TallyPage({ id }: TallyPage.Props) {
         : action.verifying
           ? `게시판의 표를 하나씩 검증하고 있어요. ${formatNumber(action.verifying.verified)} / ${formatNumber(action.verifying.total)}건을 마쳤어요. 이 화면을 닫지 말아 주세요.`
           : '게시판을 검증한 뒤 합계만 복호화한 결과를 저장해요. 표가 많으면 몇 분 걸릴 수 있어요.',
-      state: tallied ? 'done' : closed && quorumMet && released && allIn ? 'current' : 'todo',
+      state: tallied ? 'done' : closed && openable && released && allIn ? 'current' : 'todo',
     },
     {
       title: '결과 공표',
@@ -183,7 +189,7 @@ export function TallyPage({ id }: TallyPage.Props) {
                   ? '개표'
                   : !closed
                     ? '아직 투표 중이에요'
-                    : !quorumMet
+                    : !openable
                       ? '개표 기준에 못 미쳤어요'
                       : !released
                         ? '개표 기준을 확인해 주세요'
@@ -210,10 +216,11 @@ export function TallyPage({ id }: TallyPage.Props) {
           {status?.endedReason ? ` 사유: ${status.endedReason}` : ''}
         </Notice>
       )}
-      {!ended && closed && !tallied && !quorumMet && (
+      <ForcedTallyNotice forced={forced} status={state ?? ''} quorumPct={quorum} />
+      {!ended && closed && !tallied && !openable && (
         <Notice tone="warning">
-          개표 기준에 못 미쳐서 표를 열 수 없어요. 진행 현황에서 투표 기간을 연장하거나 미개표로
-          종결해 주세요.
+          개표 기준에 못 미쳐서 표를 열 수 없어요. 진행 현황에서 투표 기간을 연장하거나, 미개표로
+          종결하거나, 이유를 남기고 강제로 개표할 수 있어요.
         </Notice>
       )}
 
@@ -277,7 +284,7 @@ export function TallyPage({ id }: TallyPage.Props) {
               {needsRelease && !released && !ended && (
                 <Button
                   size="sm"
-                  disabled={!closed || !quorumMet || release.isPending}
+                  disabled={!closed || !openable || release.isPending}
                   onClick={() => release.mutate()}
                 >
                   {release.isPending ? '확인하는 중이에요' : '개표 기준 확인'}

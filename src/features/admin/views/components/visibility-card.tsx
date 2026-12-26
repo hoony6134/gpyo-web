@@ -27,6 +27,7 @@ import {
   visibilitySettled,
 } from '@/features/election';
 
+import { ElectionAddress } from './election-address';
 import { VisibilityField } from './visibility-field';
 
 /**
@@ -71,6 +72,7 @@ export function VisibilityCard({ id, status, canEdit }: VisibilityCard.Props) {
         </span>
       )}
       {change.isError && <Notice tone="negative">{errorMessage(change.error)}</Notice>}
+      <ElectionAddress id={id} status={status} />
       <ConfirmDialog
         open={picked !== null}
         title="공개 범위를 바꿀까요?"

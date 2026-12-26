@@ -7,6 +7,7 @@ import {
   type ElectionVisibility,
   type ElectorateMode,
   type Extension,
+  type ForcedTally,
   type KeyModeInfo,
   type WinRuleKind,
 } from '@/features/election/models';
@@ -148,8 +149,8 @@ export type ElectionRulesInput = {
   onShortfall: 'COMMITTEE';
   /** maxMinutes: 한 번에 늘릴 수 있는 시간(분). 보내지 않으면 처음 정한 투표 기간까지 */
   extension: { enabled: boolean; max: number; maxMinutes?: number };
-  /** 참여 현황(누가 투표권을 받았는지) 보기를 허용할지 */
-  voterList: { enabled: boolean };
+  /** 참여 현황(누가 투표권을 받았는지) 보기를 허용할지와, 투표 중에도 볼 수 있게 할지 */
+  voterList: { enabled: boolean; whileOpen: boolean };
   errorLimitPct: number | null;
   revote: boolean;
   abstain: boolean;
@@ -267,7 +268,7 @@ export type AdminStatus = {
     allowEarlyClose?: boolean;
     errorLimitPct?: number | null;
     extension?: { enabled?: boolean; max?: number; maxMinutes?: number };
-    voterList?: { enabled?: boolean };
+    voterList?: { enabled?: boolean; whileOpen?: boolean };
     revote?: boolean;
     abstain?: boolean;
     shuffleOptions?: boolean;
@@ -307,6 +308,8 @@ export type AdminStatus = {
   endedReason?: string | null;
   /** 개표 기준 충족을 확인해 복호화 제출을 연 시각 */
   tallyReleasedAt?: string | null;
+  /** 개표 기준 미달인데 강제로 개표하기로 했으면 그 시각과 이유 */
+  forcedTally?: ForcedTally | null;
   /** 확정 뒤 제외한 선거인 수 */
   /** 확정한 뒤 명부를 비운 상태. 명부가 다시 생길 때까지 투표가 열리지 않는다 */
   electorateEmpty?: boolean;
